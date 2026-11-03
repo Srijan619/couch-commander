@@ -87,7 +87,8 @@ import app.couchcommander.player.WatchAttempt
 import app.couchcommander.domain.FootballPage
 import app.couchcommander.domain.FootballText
 import app.couchcommander.domain.LeaguePage
-import app.couchcommander.domain.MatchChips
+import app.iptv.MatchChips
+import app.iptv.MatchChannels
 import app.couchcommander.domain.MatchWatch
 import app.couchcommander.ui.Icons
 import app.couchcommander.ui.page.ActionPill
@@ -409,13 +410,7 @@ private fun chipsFor(
 }
 
 /** A provider label as a tile's two lines: "Viaplay FI" → "Viaplay" over "FI · FHD". */
-internal fun tileText(label: String, channel: IptvChannel): Pair<String, String> {
-    val words = label.split(' ')
-    val code = words.lastOrNull()?.takeIf { words.size > 1 && it.length in 2..3 && it.all { c -> c.isUpperCase() } }
-    val name = if (code != null) words.dropLast(1).joinToString(" ") else label
-    val quality = when (PopularChannels.quality(channel)) { 2 -> "UHD"; 1 -> "FHD"; else -> null }
-    return name to (listOfNotNull(code, quality).joinToString(" · ").ifEmpty { "Live" })
-}
+internal fun tileText(label: String, channel: IptvChannel): Pair<String, String> = MatchChannels.tileText(label, channel)
 
 /** Initials' grounds for channels without a logo: muted, so a row of them doesn't shout. */
 private val MonogramGrounds = listOf(0xFF5B3FA8, 0xFF2C3A8C, 0xFF1F6F5C, 0xFF8A4B1E, 0xFF7A2E4E, 0xFF35506B).map { Color(it) }

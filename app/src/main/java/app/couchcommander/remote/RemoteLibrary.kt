@@ -4,8 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 import app.couchcommander.AppContainer
-import app.couchcommander.domain.ChannelsGuide
-import app.couchcommander.domain.MatchChips
+import app.iptv.ChannelsGuide
+import app.iptv.MatchChips
 import app.couchcommander.domain.MatchWatch
 import app.couchcommander.player.PlayerActivity
 import app.couchcommander.player.WatchAttempt

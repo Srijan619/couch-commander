@@ -53,7 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.couchcommander.domain.TeamCodes
-import app.couchcommander.domain.MatchChips
+import app.iptv.MatchChips
 import app.couchcommander.domain.MatchWatch
 import app.couchcommander.player.WatchAttempt
 import app.couchcommander.ui.theme.Palette
