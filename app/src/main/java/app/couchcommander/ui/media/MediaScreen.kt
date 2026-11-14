@@ -85,6 +85,7 @@ import app.couchcommander.ui.rememberClock
 import app.couchcommander.ui.theme.Palette
 import app.media.AccountList
 import app.media.MediaKind
+import app.media.trakt.Trakt
 import app.media.MovieDetails
 import app.media.SearchScope
 import kotlinx.coroutines.Job
@@ -115,6 +116,7 @@ fun MediaScreen(
     tv: Shelves,
     media: MediaRepository,
     account: TmdbAccount,
+    trakt: Trakt,
     played: ContinueWatching,
     /** The viewer's country (a code such as "FI") for where to watch; null when unknown. */
     country: String?,
@@ -131,6 +133,7 @@ fun MediaScreen(
     val kind = kinds[tab]
     val session by account.session.collectAsStateWithLifecycle()
     val signIn by account.signIn.collectAsStateWithLifecycle()
+    val traktUser by trakt.username.collectAsStateWithLifecycle()
     val myFilms by account.lists(MediaKind.Movie).collectAsStateWithLifecycle()
     val mySeries by account.lists(MediaKind.Tv).collectAsStateWithLifecycle()
     val lately by played.all.collectAsStateWithLifecycle()
@@ -147,6 +150,8 @@ fun MediaScreen(
     // Some shelf has a title to show (and to focus); until then the hero says what's coming.
     val ready = rows.any { it.titles.isNotEmpty() }
     var accountOpen by remember { mutableStateOf(false) }
+    // Which account the panel is on: the list of both, or one's own page.
+    var accountView by remember { mutableStateOf(AccountView.List) }
     val accountFocus = remember { FocusRequester() }
     // Closing the panel puts focus back on the pill, not on the shelves.
     var backToAccount by remember { mutableStateOf(false) }
@@ -213,7 +218,9 @@ fun MediaScreen(
     // each switch held a frame while all of its shelves and posters were made.
     val visitedTabs = remember { mutableStateListOf<Int>() }
     LaunchedEffect(tab) { if (tab !in visitedTabs) visitedTabs += tab }
-    LaunchedEffect(accountOpen && active) { if (accountOpen && active) account.startSignIn() else account.stopSignIn() }
+    LaunchedEffect(accountOpen && accountView == AccountView.Tmdb && active) {
+        if (accountOpen && accountView == AccountView.Tmdb && active) account.startSignIn() else account.stopSignIn()
+    }
 
     // The first time the page opens, every tab's shelves and the trailers' web player are made behind a notice while
     // the remote waits: made on the first switch instead, they held the TV for up to a second. Kept for as long as
@@ -325,9 +332,13 @@ fun MediaScreen(
                 }
             }
                 ActionPill(
-                    Icons.Person, session?.username ?: "Sign in", accent, shelvesActive, accountFocus,
-                    modifier = Modifier.padding(end = 18.dp), description = "TMDB account",
-                ) { accountOpen = true }
+                    Icons.Person, if (session != null || traktUser != null) "Accounts" else "Sign in", accent, shelvesActive, accountFocus,
+                    modifier = Modifier.padding(end = 18.dp), description = "Accounts",
+                    trailing = { fg -> ConnectionBadges(tmdb = session != null, trakt = traktUser != null, onLight = fg == Palette.Ink) },
+                ) {
+                    accountView = AccountView.List
+                    accountOpen = true
+                }
                 Text(clock.time, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             }
             if (ready) {
@@ -415,10 +426,13 @@ fun MediaScreen(
         if (active && !warm) WarmingUp()
 
         if (accountOpen && active) {
-            AccountPanel(
+            AccountsPanel(
                 session = session,
                 signIn = signIn,
+                trakt = trakt,
                 accent = accent,
+                view = accountView,
+                onView = { accountView = it },
                 onRetry = account::startSignIn,
                 onSignOut = account::signOut,
                 onDismiss = {

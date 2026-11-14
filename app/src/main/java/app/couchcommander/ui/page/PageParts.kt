@@ -134,6 +134,8 @@ fun ActionPill(
     modifier: Modifier = Modifier,
     /** Read out for an icon-only pill. */
     description: String? = null,
+    /** Drawn after the label, given the pill's text colour (it flips when the pill has focus). */
+    trailing: (@Composable (Color) -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -156,6 +158,7 @@ fun ActionPill(
     ) {
         icon?.let { Icon(it, if (label == null) description else null, tint = fg, modifier = Modifier.size(15.dp)) }
         label?.let { Text(it, color = fg, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+        trailing?.invoke(fg)
     }
 }
 

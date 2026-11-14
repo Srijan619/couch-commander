@@ -74,8 +74,6 @@ fun SettingsPanel(
     screensaverOurs: Boolean,
     onScreensaver: () -> Unit,
     onHomeButton: () -> Unit,
-    traktUsername: String? = null,
-    onTrakt: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     BackHandler(onBack = onDismiss)
@@ -175,21 +173,6 @@ fun SettingsPanel(
             Text(
                 "No trailers playing by themselves and no fades or slides, so Movies & TV opens at once.",
                 fontSize = 12.sp, color = Palette.Muted, modifier = Modifier.padding(horizontal = 4.dp),
-            )
-
-            PanelGroup(
-                "Trakt",
-                rows = listOf(
-                    {
-                        PanelRow(
-                            if (traktUsername != null) "Trakt account" else "Connect Trakt",
-                            accent,
-                            onTrakt,
-                            value = traktUsername ?: "Code on TV",
-                            grouped = true,
-                        )
-                    },
-                ),
             )
 
             PanelGroup(
