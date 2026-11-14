@@ -1,0 +1,7 @@
+{
+  "model": "sonnet",
+  "enabledPlugins": {
+    "figma@claude-plugins-official": false,
+    "typescript-lsp@claude-plugins-official": false
+  }
+}
