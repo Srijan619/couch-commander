@@ -23,6 +23,11 @@ data class LauncherConfig(
     val dockHideSeconds: Int = 60,
     /** The apps stay on screen at the bottom of home instead of waiting below it behind the "Apps" handle. */
     val alwaysShowApps: Boolean = false,
+    /**
+     * Movies & TV without the extras that cost the TV time: no trailers starting by themselves, no fades or slides,
+     * and nothing made ahead, so the page opens at once with no "getting ready" notice. The Trailer button still plays one.
+     */
+    val performanceMode: Boolean = false,
     /** Teams whose next match or live score shows on home. None: the football block is hidden. */
     val footballTeams: List<FootballTeam> = emptyList(),
     /** Leagues with a tab on the football page, in tab order. Only the football page reads them, never home or the screensaver. */

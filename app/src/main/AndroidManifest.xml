@@ -58,13 +58,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Full-screen IPTV playback from the football page. -->
-        <activity
-            android:name=".player.PlayerActivity"
-            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize"
-            android:exported="false"
-            android:theme="@style/Theme.CouchCommander.Player" />
-
 
         <!-- The code a phone pairing to play on the TV asks for (see RemoteApi). -->
         <activity

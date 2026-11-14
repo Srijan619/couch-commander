@@ -6,8 +6,8 @@ import android.content.Intent
 import android.util.Log
 import android.util.Xml
 import app.couchcommander.LauncherApp
-import app.couchcommander.player.PlayerActivity
-import app.couchcommander.player.WatchAttempt
+import app.player.LivePlayerActivity
+import app.iptv.LiveAttempt
 import app.iptv.IptvDiagnostics
 import app.iptv.IptvHttp
 import app.iptv.IptvSource
@@ -51,8 +51,8 @@ class IptvSourceReceiver : BroadcastReceiver() {
                     if (channel == null) Log.w(TAG, "No kept channel named '$name'")
                     else {
                         Log.i(TAG, "Playing ${channel.name}")
-                        val attempt = WatchAttempt(Names.provider(channel, event = false), channel, event = false)
-                        context.startActivity(PlayerActivity.intent(context, listOf(attempt), kickoff = null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        val attempt = LiveAttempt(Names.provider(channel, event = false), channel, event = false)
+                        context.startActivity(LivePlayerActivity.intent(context, listOf(attempt), kickoff = null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     }
                     return
                 }

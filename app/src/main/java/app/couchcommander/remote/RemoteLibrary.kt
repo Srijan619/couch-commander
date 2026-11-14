@@ -7,8 +7,8 @@ import app.couchcommander.AppContainer
 import app.iptv.ChannelsGuide
 import app.iptv.MatchChips
 import app.couchcommander.domain.MatchWatch
-import app.couchcommander.player.PlayerActivity
-import app.couchcommander.player.WatchAttempt
+import app.player.LivePlayerActivity
+import app.iptv.LiveAttempt
 import app.couchcommander.ui.football.matchPick
 import app.iptv.ChannelHealth
 import app.iptv.IptvChannel
@@ -121,7 +121,7 @@ class RemoteLibrary(private val context: Context, private val container: AppCont
             ?: throw RemoteFailure(404, "No channel on the TV shows this match")
         val attempts = MatchWatch.attempts(chips, first.second)
         context.startActivity(
-            PlayerActivity.intent(context, attempts, match.kickoff).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            LivePlayerActivity.intent(context, attempts, match.kickoff).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
         )
         WatchingMatch("${match.home.name} – ${match.away.name}", first.first)
     }
@@ -168,9 +168,9 @@ class RemoteLibrary(private val context: Context, private val container: AppCont
         val same = Names.channel(channel.name)
         val others = all.filter { it.url != channel.url && Names.channel(it.name) == same }
         val label = request.label ?: PopularChannels.pick(channel).name
-        val attempts = (listOf(channel) + others).take(MatchWatch.MAX_ATTEMPTS).map { WatchAttempt(label, it, event = false) }
+        val attempts = (listOf(channel) + others).take(MatchWatch.MAX_ATTEMPTS).map { LiveAttempt(label, it, event = false) }
         context.startActivity(
-            PlayerActivity.intent(context, attempts, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            LivePlayerActivity.intent(context, attempts, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
         )
         PlayingChannel(label)
     }

@@ -1,6 +1,6 @@
 package app.couchcommander.domain
 
-import app.couchcommander.player.WatchAttempt
+import app.iptv.LiveAttempt
 import app.iptv.ChannelRecord
 import app.iptv.MatchChannels
 import app.iptv.MatchChips
@@ -19,6 +19,6 @@ object MatchWatch {
         MatchChannels.chips(options, health, home, now)
 
     /** Pressing a channel tries it first, then the other providers, then every other feed for the match. */
-    fun attempts(chips: MatchChips, first: WatchOption): List<WatchAttempt> =
-        MatchChannels.attempts(chips, first).map { WatchAttempt(MatchChannels.label(it), it.channel, event = it.score == 3) }
+    fun attempts(chips: MatchChips, first: WatchOption): List<LiveAttempt> =
+        MatchChannels.attempts(chips, first).map { LiveAttempt(MatchChannels.label(it), it.channel, event = it.score == 3) }
 }

@@ -55,7 +55,7 @@ import androidx.compose.ui.unit.sp
 import app.couchcommander.domain.TeamCodes
 import app.iptv.MatchChips
 import app.couchcommander.domain.MatchWatch
-import app.couchcommander.player.WatchAttempt
+import app.iptv.LiveAttempt
 import app.couchcommander.ui.theme.Palette
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.Brush
@@ -104,7 +104,7 @@ internal fun MatchShelf(
     /** The match's channel played before the launcher was built again (matchKey): it takes focus, then [onRestored]. */
     restore: String?,
     onRestored: () -> Unit,
-    onWatch: (FootballMatch, List<WatchAttempt>) -> Unit,
+    onWatch: (FootballMatch, List<LiveAttempt>) -> Unit,
 ) {
     val quiet = matches.isEmpty()
     val shown = if (quiet) upcoming else matches
@@ -293,7 +293,7 @@ private fun OpenCard(
     /** The channel played from this card before the launcher was built again: it takes focus, then [onRestored]. */
     restoreUrl: String?,
     onRestored: () -> Unit,
-    onWatch: (FootballMatch, List<WatchAttempt>) -> Unit,
+    onWatch: (FootballMatch, List<LiveAttempt>) -> Unit,
 ) {
     val shape = RoundedCornerShape(POSTER_RADIUS)
     val providers = chips?.providers.orEmpty()

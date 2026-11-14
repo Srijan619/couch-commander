@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,17 +50,26 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
 /**
+ * The "Performance mode" setting, for everything on the Movies & TV page: trailers play only when asked for, nothing
+ * fades, slides or pulses, and nothing is made ahead of being needed.
+ */
+val LocalPerformanceMode = compositionLocalOf { false }
+
+/**
  * The focused title's still behind the whole page, fading into the ground at the left, the top and the bottom so
  * the words, the clock and the shelves stay readable over it. Once focus has rested on the title for [TRAILER_DELAY_MS], its trailer
  * plays over the still with sound (when [trailers] allows and it has one); it stops as focus moves on or a
  * title's page opens. It plays once, not on a loop. [fallback] (home's blurred painting) shows until the first still has
- * loaded. With [immersion], the fades go while the page around the hero is hidden.
+ * loaded. With [immersion], the fades go while the page around the hero is hidden. In performance mode no trailer
+ * plays and a new still replaces the last without a fade.
  *
  * The still and its fades are drawn into one cached layer: moving along the shelves then costs the TV's GPU one
  * full-screen texture, not an image and two gradients redrawn every frame (it was GPU-bound at about 30 fps).
  */
 @Composable
 fun HeroBackdrop(title: MovieDetails?, media: MediaRepository, trailers: Boolean, fallback: ImageBitmap? = null, immersion: Immersion? = null, modifier: Modifier = Modifier) {
+    val performance = LocalPerformanceMode.current
+    val trailers = trailers && !performance
     val still = rememberRemoteImage(title?.backdropWideUrl ?: title?.backdropUrl, 960.dp)
     val videos by produceState<List<MovieVideo>?>(null, title?.id, trailers) {
         value = null
@@ -73,8 +83,9 @@ fun HeroBackdrop(title: MovieDetails?, media: MediaRepository, trailers: Boolean
     Box(modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
             if (still == null) fallback?.let { Image(it, null, contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low, modifier = Modifier.fillMaxSize()) }
+            if (performance) still?.let { Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
             // Keyed by the image, so a new title's still fades in over the last one.
-            Crossfade(still, animationSpec = tween(400), label = "hero") { image: ImageBitmap? ->
+            else Crossfade(still, animationSpec = tween(400), label = "hero") { image: ImageBitmap? ->
                 image?.let { Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
             }
             if (!playing) Fades()

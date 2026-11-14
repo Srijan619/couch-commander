@@ -518,8 +518,9 @@ fun TitleScreen(
         }
         }
 
-        // Made with the page and kept out of sight, so its trailer is buffered by the time Trailer is pressed.
-        if (active && trailer != null) {
+        // Made with the page and kept out of sight, so its trailer is buffered by the time Trailer is pressed. In
+        // performance mode it's made only when Trailer is pressed: no web player loads for a page that's only read.
+        if (active && trailer != null && (trailerOpen || !LocalPerformanceMode.current)) {
             TrailerScreen(full.videos.map { it.key }, open = trailerOpen) {
                 trailerOpen = false
                 runCatching { trailerFocus.requestFocus() }

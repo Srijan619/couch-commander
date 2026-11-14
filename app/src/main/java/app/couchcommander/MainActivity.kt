@@ -10,10 +10,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -32,8 +34,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.iptv.ChannelHealth
 import app.couchcommander.domain.Accent
-import app.couchcommander.player.PlayerActivity
+import app.player.LivePlayerActivity
 import app.couchcommander.ui.football.FootballScreen
+import app.couchcommander.ui.media.LocalPerformanceMode
 import app.couchcommander.ui.media.MediaScreen
 import app.iptv.Names
 import app.media.MediaKind
@@ -178,8 +181,11 @@ private fun LauncherRoot(container: AppContainer, homePresses: MutableSharedFlow
         val moviesShown = moviesOpen && !pickerOpen
         LaunchedEffect(moviesShown) { container.mediaPageOpen.value = moviesShown }
         // 0: Movies and TV waits off the left edge, 1: it covers home.
+        // In performance mode it's there at once, with no slide.
         val moviesSlide by animateFloatAsState(
-            if (moviesShown) 1f else 0f, tween(if (moviesShown) 380 else 300, easing = FastOutSlowInEasing), label = "movies",
+            if (moviesShown) 1f else 0f,
+            if (config.performanceMode) snap() else tween(if (moviesShown) 380 else 300, easing = FastOutSlowInEasing),
+            label = "movies",
         )
         // Once a page has slid fully over home, home isn't drawn at all (alpha 0 skips its layer).
         Box(Modifier.graphicsLayer { alpha = if (slide == 1f || moviesSlide == 1f) 0f else 1f }) {
@@ -304,13 +310,13 @@ private fun LauncherRoot(container: AppContainer, homePresses: MutableSharedFlow
                 hasPlaylist = playlist != null,
                 popular = iptvState.popular,
                 mostWatched = remember(channelHealth, iptvState) { ChannelHealth.mostWatched(channelHealth, iptvState.popular + iptvState.channels) },
-                onPlayChannel = { attempts -> PlayerActivity.start(context, attempts, null) },
+                onPlayChannel = { attempts -> LivePlayerActivity.start(context, attempts, null) },
                 onHideChannel = container.channelHealth::hide,
                 onShowHiddenChannels = container.channelHealth::showHidden,
                 onAddPlaylist = { playlistOpen = true },
                 onChooseLeagues = { leaguesOpen = true },
                 health = channelHealth,
-                onWatch = { match, attempts -> PlayerActivity.start(context, attempts, match.kickoff) },
+                onWatch = { match, attempts -> LivePlayerActivity.start(context, attempts, match.kickoff) },
                 onClose = {
                     footballOpen = false
                     focus(null)
@@ -327,6 +333,7 @@ private fun LauncherRoot(container: AppContainer, homePresses: MutableSharedFlow
         ) {
             val movies by container.media.shelves(MediaKind.Movie).collectAsStateWithLifecycle()
             val tv by container.media.shelves(MediaKind.Tv).collectAsStateWithLifecycle()
+            CompositionLocalProvider(LocalPerformanceMode provides config.performanceMode) {
             MediaScreen(
                 active = moviesShown,
                 frame = frame,
@@ -342,6 +349,7 @@ private fun LauncherRoot(container: AppContainer, homePresses: MutableSharedFlow
                     focus(null)
                 },
             )
+            }
         }
 
         if (playlistOpen) {

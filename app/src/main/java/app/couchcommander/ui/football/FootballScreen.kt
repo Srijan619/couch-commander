@@ -1,6 +1,7 @@
 package app.couchcommander.ui.football
 
 import android.text.format.DateFormat
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -54,6 +55,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.graphicsLayer
@@ -83,7 +85,7 @@ import app.iptv.PopularChannels
 import app.iptv.IptvChannel
 import app.iptv.WatchOption
 import app.couchcommander.domain.FootballLines
-import app.couchcommander.player.WatchAttempt
+import app.iptv.LiveAttempt
 import app.couchcommander.domain.FootballPage
 import app.couchcommander.domain.FootballText
 import app.couchcommander.domain.LeaguePage
@@ -113,7 +115,8 @@ import kotlinx.coroutines.withContext
 /**
  * Design D, as a place to watch from: the full-screen page Right on home's "Apps" handle slides in. It lists the
  * followed teams' matches on now and later today, one row each, with a chip per provider the IPTV sync found it on.
- * Later days and results stay on home. Without a playlist it points to the setting. Back goes home.
+ * Later days and results stay on home. Without a playlist it points to the setting. Back goes home, and so does
+ * Left from the first tab, where the page opens.
  *
  * Design E adds a tab per followed league after "My teams", and "+" to choose leagues; a league's matches today show
  * as matchday posters (design L, MatchShelf), and so do the followed teams' on "My teams".
@@ -141,9 +144,9 @@ fun FootballScreen(
     /** How each channel played lately (see ChannelHealth): failing ones go last, hidden ones aren't offered. */
     health: Map<String, ChannelRecord>,
     /** The match and what to try, in order: the pressed chip, then the others as fallbacks. */
-    onWatch: (FootballMatch, List<WatchAttempt>) -> Unit,
+    onWatch: (FootballMatch, List<LiveAttempt>) -> Unit,
     /** A channel from the "Channels" tab, then the same channel's other feeds as fallbacks. */
-    onPlayChannel: (List<WatchAttempt>) -> Unit,
+    onPlayChannel: (List<LiveAttempt>) -> Unit,
     /** Holding OK on a channel there: hide it from the football page, or bring back every hidden one. */
     onHideChannel: (IptvChannel) -> Unit = {},
     onShowHiddenChannels: () -> Unit = {},
@@ -169,7 +172,8 @@ fun FootballScreen(
     val backdrop = rememberBlurred(frame)
     val first = remember { FocusRequester() }
 
-    // "Channels" (with a playlist), "My teams", then one per league. Each visit starts on "My teams" (-1).
+    // "Channels" (with a playlist), "My teams", then one per league. Each visit starts on the first (-1): it's the
+    // one nearest home, so Left from where the page opens goes back there.
     // Saved, like what was played last: on the TV, low on memory, the launcher is destroyed while the player is up
     // and built again on Back, which came back to "My teams" instead of the channel that was playing.
     val names = buildList { if (hasPlaylist) add("Channels"); add("My teams"); leagues.forEach { add(it.name) } }
@@ -180,7 +184,7 @@ fun FootballScreen(
     var restore by remember { mutableStateOf(played) }
     LaunchedEffect(active) { if (!active) { tab = -1; played = null } }
     val selected = remember(tab, names.size) {
-        derivedStateOf { if (tab < 0) mine else tab.coerceAtMost(names.lastIndex) }
+        derivedStateOf { if (tab < 0) 0 else tab.coerceAtMost(names.lastIndex) }
     }
     val tabFocus = remember(names.size) { List(names.size) { FocusRequester() } }
     val showChannels = remember(hasPlaylist, selected) {
@@ -240,6 +244,10 @@ fun FootballScreen(
     }
     // The footer names the way to the other half: Down to the matches from the tabs, Up to the tabs from the matches.
     var inTabs by remember { mutableStateOf(false) }
+    // Focus is on the first tab, the page's left edge: Left from it goes home, the way the page came in.
+    var onFirstTab by remember { mutableStateOf(false) }
+    // Left went down on the first tab; its release closes the page.
+    var leaving by remember { mutableStateOf(false) }
 
 
     BackHandler(enabled = active, onBack = onClose)
@@ -253,14 +261,14 @@ fun FootballScreen(
             if (restore == null) return@LaunchedEffect
             restore = null
         }
-        // On the open tab ("My teams"), not on a match's first channel: one OK too many would start a stream.
+        // On the open tab (the first), not on a channel or a match's first channel: one OK too many would start a stream.
         runCatching { tabFocus[selected.value].requestFocus() }
     }
     val playChannel = remember(onPlayChannel) {
-        { attempts: List<WatchAttempt> -> played = attempts.firstOrNull()?.let { channelKey(it.channel) }; onPlayChannel(attempts) }
+        { attempts: List<LiveAttempt> -> played = attempts.firstOrNull()?.let { channelKey(it.channel) }; onPlayChannel(attempts) }
     }
     val watchMatch = remember(onWatch) {
-        { match: FootballMatch, attempts: List<WatchAttempt> -> played = attempts.firstOrNull()?.let { matchKey(match, it.channel) }; onWatch(match, attempts) }
+        { match: FootballMatch, attempts: List<LiveAttempt> -> played = attempts.firstOrNull()?.let { matchKey(match, it.channel) }; onWatch(match, attempts) }
     }
     val restored = remember { { restore = null } }
 
@@ -295,8 +303,26 @@ fun FootballScreen(
                 names.forEachIndexed { i, name ->
                     key(i) {
                         val isSelected = remember(selected) { i == selected.value }
-                        TabPill(name, isSelected, accent, active, tabFocus[i]) {
-                            if (tab != i) tab = i
+                        val edge = if (i != 0) Modifier else Modifier
+                            .onFocusChanged { onFirstTab = it.hasFocus; if (!it.hasFocus) leaving = false }
+                            .onPreviewKeyEvent { e ->
+                                val k = e.nativeKeyEvent
+                                if (k.keyCode != AndroidKeyEvent.KEYCODE_DPAD_LEFT) return@onPreviewKeyEvent false
+                                // A press that began here only: Left held to run back along the tabs stops here, and
+                                // the release of the press that moved focus here doesn't count. It closes on the
+                                // release, as home opens its pages: closed on the press, the release reached home's
+                                // handle and opened Movies & TV.
+                                if (k.action == AndroidKeyEvent.ACTION_DOWN && k.repeatCount == 0) leaving = true
+                                if (k.action == AndroidKeyEvent.ACTION_UP && leaving) {
+                                    leaving = false
+                                    onClose()
+                                }
+                                true
+                            }
+                        Box(edge) {
+                            TabPill(name, isSelected, accent, active, tabFocus[i]) {
+                                if (tab != i) tab = i
+                            }
                         }
                     }
                 }
@@ -359,8 +385,12 @@ fun FootballScreen(
 
         Row(Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             FootballFooterHints(inTabs, hasTarget.value, showChannels.value, names.size)
-            Icon(Icons.ChevronLeft, null, tint = Palette.Muted, modifier = Modifier.size(14.dp))
-            Text("Back: home", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Palette.Muted, modifier = Modifier.padding(start = 4.dp))
+            // The arrow only where Left does go home: on the first tab. Anywhere else it's the Back button's.
+            if (onFirstTab) Icon(Icons.ChevronLeft, null, tint = Palette.Muted, modifier = Modifier.size(14.dp))
+            Text(
+                if (onFirstTab) "Left or Back: home" else "Back: home",
+                fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Palette.Muted, modifier = Modifier.padding(start = if (onFirstTab) 4.dp else 0.dp),
+            )
         }
     }
 }

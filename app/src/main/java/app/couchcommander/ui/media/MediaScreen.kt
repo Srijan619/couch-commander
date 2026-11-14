@@ -218,8 +218,12 @@ fun MediaScreen(
     // The first time the page opens, every tab's shelves and the trailers' web player are made behind a notice while
     // the remote waits: made on the first switch instead, they held the TV for up to a second. Kept for as long as
     // the app runs, like the tabs.
-    var warm by remember { mutableStateOf(false) }
-    LaunchedEffect(active) {
+    // In performance mode none of it is made ahead: no trailer plays by itself, so the web player may never be needed,
+    // and each tab makes its shelves when it's first opened. The page is ready as soon as it's there.
+    val performance = LocalPerformanceMode.current
+    var warmed by remember { mutableStateOf(false) }
+    val warm = warmed || performance
+    LaunchedEffect(active, performance) {
         if (!active || warm) return@LaunchedEffect
         // Once the page has slid in: made during the slide, it would stutter.
         delay(WARM_AFTER_MS)
@@ -230,7 +234,7 @@ fun MediaScreen(
         // The first WebView loads the browser engine, about a quarter of a second on the TV.
         WebView(context).destroy()
         withFrameNanos { }
-        warm = true
+        warmed = true
     }
     val shelvesActive = active && warm && opened.isEmpty() && !accountOpen && !searchOpen
     // The page hides around the hero's trailer while nobody presses a key.

@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -29,10 +31,11 @@ import androidx.compose.ui.unit.dp
 // Grey stand-ins the size of what's loading, so the page keeps its shape and nothing jumps when the real thing
 // arrives. They breathe slowly; the pulse is read only while drawing, so it never recomposes anything.
 
-/** One slow breath, shared by every placeholder on a screen so they pulse together. */
+/** One slow breath, shared by every placeholder on a screen so they pulse together; one steady shade in performance mode. */
 @Composable
 fun rememberPulse(): State<Float> =
-    rememberInfiniteTransition(label = "skeleton").animateFloat(PULSE_LOW, PULSE_HIGH, PulseSpec, label = "pulse")
+    if (LocalPerformanceMode.current) remember { mutableFloatStateOf((PULSE_LOW + PULSE_HIGH) / 2) }
+    else rememberInfiniteTransition(label = "skeleton").animateFloat(PULSE_LOW, PULSE_HIGH, PulseSpec, label = "pulse")
 
 /** A rounded grey block in [pulse]'s current shade. */
 fun Modifier.skeleton(pulse: State<Float>, radius: Dp = 9.dp): Modifier = drawBehind {

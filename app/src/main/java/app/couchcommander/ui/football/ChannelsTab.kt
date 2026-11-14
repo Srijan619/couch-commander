@@ -68,7 +68,7 @@ import app.iptv.WatchOption
 import app.iptv.ChannelsGuide
 import app.iptv.MatchChannels
 import app.couchcommander.domain.MatchWatch.MAX_ATTEMPTS
-import app.couchcommander.player.WatchAttempt
+import app.iptv.LiveAttempt
 import app.couchcommander.ui.home.confirmKeys
 import app.couchcommander.ui.page.CardGround
 import app.couchcommander.ui.theme.Palette
@@ -103,7 +103,7 @@ internal fun ChannelsTab(
     /** The channel played before the launcher was built again (channelKey): it takes focus, then [onRestored]. */
     restore: String? = null,
     onRestored: () -> Unit = {},
-    onPlay: (List<WatchAttempt>) -> Unit,
+    onPlay: (List<LiveAttempt>) -> Unit,
     onHide: (IptvChannel) -> Unit,
     onShowHidden: () -> Unit,
 ) {
@@ -134,7 +134,7 @@ internal fun ChannelsTab(
         { pick: PopularChannels.Pick ->
             val same = Names.channel(pick.channel.name)
             val others = popular.filter { it.url != pick.channel.url && Names.channel(it.name) == same }
-            onPlay((listOf(pick.channel) + others).take(MAX_ATTEMPTS).map { WatchAttempt(pick.label, it, event = false) })
+            onPlay((listOf(pick.channel) + others).take(MAX_ATTEMPTS).map { LiveAttempt(pick.label, it, event = false) })
         }
     }
     // Read only where focus asks, not in composition: [active] flips each time the tab shows or hides.

@@ -167,6 +167,17 @@ fun SettingsPanel(
             )
 
             PanelGroup(
+                "Movies & TV",
+                rows = listOf(
+                    { PanelRow("Performance mode", accent, { onUpdate { it.copy(performanceMode = !it.performanceMode) } }, toggle = config.performanceMode, grouped = true) },
+                ),
+            )
+            Text(
+                "No trailers playing by themselves and no fades or slides, so Movies & TV opens at once.",
+                fontSize = 12.sp, color = Palette.Muted, modifier = Modifier.padding(horizontal = 4.dp),
+            )
+
+            PanelGroup(
                 "Trakt",
                 rows = listOf(
                     {

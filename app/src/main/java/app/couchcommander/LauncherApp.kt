@@ -32,8 +32,11 @@ import app.couchcommander.remote.RemoteApi
 import app.couchcommander.remote.RemoteLibrary
 import app.couchcommander.remote.RemoteServer
 import app.couchcommander.remote.RemoteTokens
+import app.couchcommander.player.TvLiveHost
 import app.couchcommander.player.TvPlayerHost
 import app.player.PlayerHost
+import app.player.LiveHost
+import app.player.LiveHostProvider
 import app.player.PlayerHostProvider
 import app.media.MediaKind
 import app.media.TmdbAccountRepository
@@ -221,12 +224,15 @@ private const val IPTV_TICK_MS = 30 * 60_000L
 private const val VOD_START_DELAY_MS = 3 * 60_000L
 private val LEAGUE_WATCH_AHEAD: Duration = Duration.ofDays(2)
 
-class LauncherApp : Application(), PlayerHostProvider {
+class LauncherApp : Application(), PlayerHostProvider, LiveHostProvider {
     lateinit var container: AppContainer
         private set
 
     /** What the shared player (player-core) plays from, and who it tells what's playing. */
     override val playerHost: PlayerHost by lazy { TvPlayerHost(container) }
+
+    /** What the shared live player falls back on and offers to switch to. */
+    override val liveHost: LiveHost by lazy { TvLiveHost(container) }
 
     override fun onCreate() {
         super.onCreate()
