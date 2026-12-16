@@ -6,6 +6,7 @@ import app.iptv.IptvSource
 import app.iptv.VodPlay
 import app.iptv.VodRepository
 import app.media.MovieDetails
+import app.media.subtitles.OpenSubtitles
 import app.media.trakt.TraktScrobble
 import app.player.NowPlaying
 import app.player.PlayerHost
@@ -15,6 +16,7 @@ class TvPlayerHost(private val container: AppContainer) : PlayerHost {
     override val source: IptvSource.Xtream? get() = container.iptvSource.source.value as? IptvSource.Xtream
     override val vod: VodRepository get() = container.vod
     override val played: ContinueWatching get() = container.played
+    override val subtitles: OpenSubtitles? get() = container.subtitles
 
     override suspend fun episodeNames(title: MovieDetails, season: Int): Map<Int, String> =
         container.media.episodes(title, season)?.associate { it.number to it.title }.orEmpty()

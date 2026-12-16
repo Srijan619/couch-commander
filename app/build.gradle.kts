@@ -27,6 +27,8 @@ android {
         // TMDB's API Read Access Token (not the short v3 API key), for the Movies and TV pages; see media-core's README.
         buildConfigField("String", "TMDB_API_KEY", "\"${localProps.getProperty("tmdb.apiKey") ?: ""}\"")
         buildConfigField("String", "TRAKT_CLIENT_ID", "\"$traktClientId\"")
+        // OpenSubtitles.com REST API key (opensubtitles.com/consumers), for finding subtitles by title.
+        buildConfigField("String", "OPENSUBTITLES_API_KEY", "\"${localProps.getProperty("opensubtitles.apiKey") ?: ""}\"")
     }
 
     buildTypes {

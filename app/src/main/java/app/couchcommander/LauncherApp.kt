@@ -44,6 +44,7 @@ import app.media.trakt.Trakt
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import app.media.subtitles.OpenSubtitles
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
@@ -93,6 +94,9 @@ class AppContainer(app: Application) {
         }
     }
     val media = MediaRepository(app.filesDir, http, BuildConfig.TMDB_API_KEY)
+    /** Subtitles for the player's "Search online"; null without an API key, which leaves that out. */
+    val subtitles = BuildConfig.OPENSUBTITLES_API_KEY.takeIf { it.isNotBlank() }
+        ?.let { OpenSubtitles(http, it, "CouchCommander/0.1.0") }
     val images = RemoteImages(app.cacheDir)
     /** Films and series played lately, for the Movies and TV page's Continue shelf. */
     val played = ContinueWatching(app.filesDir)
