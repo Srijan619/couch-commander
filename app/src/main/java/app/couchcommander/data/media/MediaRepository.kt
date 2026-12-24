@@ -4,6 +4,7 @@ import app.media.Episode
 import app.media.MediaKind
 import app.media.MovieCache
 import app.media.MovieDetails
+import app.media.TitleCredit
 import app.media.MoviePage
 import app.media.MovieRepository
 import app.media.MovieSort
@@ -193,6 +194,13 @@ class MediaRepository(private val dir: File, client: HttpClient, token: String) 
         val key = "${title.id}/$season"
         episodes.get(key)?.let { return it }
         return repos.getValue(title.kind).episodes(title.id, season)?.also { episodes.put(key, it) }
+    }
+
+    /** Who is in [title], or in one of its episodes, for the player's paused screen. */
+    suspend fun cast(title: MovieDetails, season: Int?, episode: Int?): List<TitleCredit> {
+        val repo = repos.getValue(title.kind)
+        return if (season != null && episode != null) repo.episodeCast(title.id, season, episode) ?: title.castCredits
+        else title.castCredits.ifEmpty { repo.details(title.id)?.castCredits.orEmpty() }
     }
 
     /** Page [page] of TMDB's results for [query]: films, series and people, most relevant first; null when offline. */

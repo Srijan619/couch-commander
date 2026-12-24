@@ -1,5 +1,18 @@
 package app.couchcommander.player
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.Image
+import androidx.compose.ui.unit.dp
+import app.couchcommander.ui.media.rememberRemoteImage
+import app.media.TitleCredit
 import app.couchcommander.AppContainer
 import app.iptv.ContinueWatching
 import app.iptv.IptvSource
@@ -20,6 +33,18 @@ class TvPlayerHost(private val container: AppContainer) : PlayerHost {
 
     override suspend fun episodeNames(title: MovieDetails, season: Int): Map<Int, String> =
         container.media.episodes(title, season)?.associate { it.number to it.title }.orEmpty()
+
+    override suspend fun cast(title: MovieDetails, season: Int?, episode: Int?): List<TitleCredit> =
+        container.media.cast(title, season, episode)
+
+    @Composable
+    override fun CastPhoto(url: String?, name: String, modifier: Modifier) {
+        // The initial shows until the photo covers it, and stays when there is none.
+        Box(modifier.background(Color(0xFF3A3A3C)), contentAlignment = Alignment.Center) {
+            Text(name.take(1), color = Color.White)
+            rememberRemoteImage(url, 40.dp)?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+        }
+    }
 
     override fun onScrobble(moment: TraktScrobble, play: VodPlay, progress: Float) =
         container.traktScrobbler.report(moment, play.traktItem, progress)
