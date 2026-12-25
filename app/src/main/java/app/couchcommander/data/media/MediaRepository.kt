@@ -1,5 +1,6 @@
 package app.couchcommander.data.media
 
+import app.media.BROWSE_COUNTRIES
 import app.media.Episode
 import app.media.MediaKind
 import app.media.MovieCache
@@ -32,43 +33,67 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /**
- * The rows of the Movies and TV pages, in order: TMDB's lists, then genres. A genre has TMDB's id for films and for
- * series (they differ, as for sci-fi); null leaves it off that page.
+ * The rows of the Movies and TV pages, in order: TMDB's lists, then genres, then countries. A genre has TMDB's id for
+ * films and for series (they differ, as for sci-fi); null leaves it off that page. [name] is what it's saved under.
  */
-enum class Shelf(
+class Shelf private constructor(
+    val name: String,
     val title: String,
     val note: String,
     private val movieGenre: Int? = null,
     private val tvGenre: Int? = null,
     /** A genre left out, the same id for films and series. */
     val without: Int? = null,
+    /** The ISO code of the country a country's shelf is from. */
+    val country: String? = null,
 ) {
-    Trending("Trending", "This week"),
-    TopRated("Top rated", "All time"),
-    Newest("New", "Latest releases"),
-    Action("Action", "Popular", movieGenre = 28, tvGenre = 10759),
-    Comedy("Comedy", "Popular", movieGenre = 35, tvGenre = 35),
-    Drama("Drama", "Popular", movieGenre = 18, tvGenre = 18),
-    Crime("Crime", "Popular", movieGenre = 80, tvGenre = 80),
-    SciFi("Sci-fi", "Popular", movieGenre = 878, tvGenre = 10765),
-    Thriller("Thriller", "Popular", movieGenre = 53),
-    Mystery("Mystery", "Popular", tvGenre = 9648),
-    Horror("Horror", "Popular", movieGenre = 27),
-    Animation("Animation", "Popular", movieGenre = 16, tvGenre = 16),
-    // Most animation is tagged Family too: without it, the two shelves would start with the same titles.
-    LiveFamily("Family", "Live action", movieGenre = 10751, tvGenre = 10751, without = 16),
-    Documentary("Documentary", "Popular", movieGenre = 99, tvGenre = 99);
-
     val isGenre: Boolean get() = movieGenre != null || tvGenre != null
 
     /** TMDB's genre id for [kind]; null for the lists, which aren't genres. */
     fun genre(kind: MediaKind): Int? = if (kind == MediaKind.Movie) movieGenre else tvGenre
 
-    /** On [kind]'s page: every list, and the genres it has. */
+    /** On [kind]'s page: every list and country, and the genres it has. */
     fun on(kind: MediaKind): Boolean = !isGenre || genre(kind) != null
 
+    override fun equals(other: Any?): Boolean = other is Shelf && other.name == name
+    override fun hashCode(): Int = name.hashCode()
+    override fun toString(): String = name
+
     companion object {
-        fun of(kind: MediaKind): List<Shelf> = entries.filter { it.on(kind) }
+        val Trending = Shelf("Trending", "Trending", "This week")
+        val TopRated = Shelf("TopRated", "Top rated", "All time")
+        val Newest = Shelf("Newest", "New", "Latest releases")
+
+        val Action = Shelf("Action", "Action", "Popular", movieGenre = 28, tvGenre = 10759)
+        val Comedy = Shelf("Comedy", "Comedy", "Popular", movieGenre = 35, tvGenre = 35)
+        val Drama = Shelf("Drama", "Drama", "Popular", movieGenre = 18, tvGenre = 18)
+        val Crime = Shelf("Crime", "Crime", "Popular", movieGenre = 80, tvGenre = 80)
+        val SciFi = Shelf("SciFi", "Sci-fi", "Popular", movieGenre = 878, tvGenre = 10765)
+        val Thriller = Shelf("Thriller", "Thriller", "Popular", movieGenre = 53)
+        val Mystery = Shelf("Mystery", "Mystery", "Popular", tvGenre = 9648)
+        val Horror = Shelf("Horror", "Horror", "Popular", movieGenre = 27)
+        val Animation = Shelf("Animation", "Animation", "Popular", movieGenre = 16, tvGenre = 16)
+        // Most animation is tagged Family too: without it, the two shelves would start with the same titles.
+        val LiveFamily = Shelf("LiveFamily", "Family", "Live action", movieGenre = 10751, tvGenre = 10751, without = 16)
+        val Documentary = Shelf("Documentary", "Documentary", "Popular", movieGenre = 99, tvGenre = 99)
+
+        private val genres = listOf(
+            Action, Comedy, Drama, Crime, SciFi, Thriller, Mystery, Horror, Animation, LiveFamily, Documentary,
+        )
+
+        private val countries = BROWSE_COUNTRIES.map { Shelf("Country${it.code}", it.name, "Popular", country = it.code) }
+
+        /**
+         * The countries with a shelf straight away: those with the most films on TMDB, without the United States,
+         * which already fills the shelves above.
+         */
+        private val featured = listOf("FR", "GB", "IT", "JP", "IN", "KR").map { code -> countries.first { it.country == code } }
+
+        /** What [kind]'s page always has. */
+        fun of(kind: MediaKind): List<Shelf> = (listOf(Trending, TopRated, Newest) + genres).filter { it.on(kind) } + featured
+
+        /** The other countries, shown when asked for. */
+        val moreCountries: List<Shelf> = countries - featured.toSet()
     }
 }
 
@@ -131,6 +156,20 @@ class MediaRepository(private val dir: File, client: HttpClient, token: String) 
         withContext(Dispatchers.IO) { write(kind, next) }
     }
 
+    /** Fetches the first page of a [shelf] that [refresh] doesn't, unless it's in or on its way. */
+    suspend fun load(kind: MediaKind, shelf: Shelf) {
+        val state = states.getValue(kind)
+        if (shelf in state.value.rows || shelf in state.value.busy) return
+        state.update { it.copy(busy = it.busy + shelf) }
+        val got = try {
+            fetch(kind, shelf, 1)
+        } finally {
+            state.update { it.copy(busy = it.busy - shelf) }
+        }
+        got ?: return
+        state.update { it.copy(rows = it.rows + (shelf to got.movies), ended = if (got.hasMore) it.ended else it.ended + shelf) }
+    }
+
     /**
      * Adds [shelf]'s next page of [kind] to its end, leaving out titles it already has. Does nothing while one is on
      * its way or after the last; a page that fails can be asked for again.
@@ -162,6 +201,7 @@ class MediaRepository(private val dir: File, client: HttpClient, token: String) 
 
     private suspend fun fetch(kind: MediaKind, shelf: Shelf, page: Int): MoviePage? {
         val repo = repos.getValue(kind)
+        shelf.country?.let { return repo.country(it, page) }
         return when (shelf) {
             Shelf.Trending -> repo.trending(page)
             Shelf.TopRated -> repo.page(MovieSort.TopRated, page)

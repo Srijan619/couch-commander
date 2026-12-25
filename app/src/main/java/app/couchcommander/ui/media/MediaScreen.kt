@@ -141,9 +141,19 @@ fun MediaScreen(
     val searchScope = rememberCoroutineScope()
     // Each tab's shelves, kept while what they're built from stays the same: the hidden tabs' shelves below get the
     // same list after a switch, so they skip recomposing.
-    val rowsByTab = kinds.map { k ->
-        remember(k, lately, session != null, myFilms, mySeries, movies.fetchedAt, tv.fetchedAt) {
-            shelfRows(k, lately, session != null, myFilms, mySeries, movies, tv) { grow, shelf -> searchScope.launch { media.more(grow, shelf) } }
+    // How many of the other countries each tab shows: none until asked for, then more as focus nears the last.
+    val countriesShown = remember { mutableStateListOf(0, 0, 0) }
+    kinds.forEachIndexed { t, k ->
+        val shown = countriesShown[t]
+        val fetchedAt = if (k == MediaKind.Movie) movies.fetchedAt else tv.fetchedAt
+        // Again after a refresh, which drops them.
+        LaunchedEffect(shown, fetchedAt) {
+            if (k != null) Shelf.moreCountries.take(shown).forEach { searchScope.launch { media.load(k, it) } }
+        }
+    }
+    val rowsByTab = kinds.mapIndexed { t, k ->
+        remember(k, lately, session != null, myFilms, mySeries, movies, tv, countriesShown[t]) {
+            shelfRows(k, lately, session != null, myFilms, mySeries, movies, tv, countriesShown[t], { countriesShown[t] = if (countriesShown[t] == 0) COUNTRIES_AT_ONCE else 0 }) { grow, shelf -> searchScope.launch { media.more(grow, shelf) } }
         }
     }
     val rows = rowsByTab[tab]
@@ -209,6 +219,7 @@ fun MediaScreen(
             searchOpen = false
             // Each visit opens on Home.
             tab = 0
+            countriesShown.indices.forEach { countriesShown[it] = 0 }
         }
     }
     // A tab opens back at its first shelf rather than as far down as it was left.
@@ -359,7 +370,16 @@ fun MediaScreen(
             val covered by rememberUpdatedState(!shelvesActive)
             val pivot = with(LocalDensity.current) { remember(this) { ShelfPivot(SHELF_PIVOT.toPx()) { covered } } }
             val justInView = with(LocalDensity.current) { remember(this) { JustInView(CARD_MARGIN.toPx()) } }
-            val onFocused = remember { { k: String, shelf: String, title: MovieDetails -> lastPoster = k; shelfPoster[shelf] = k; hovered.value = title } }
+            val onFocused = remember {
+                { k: String, shelf: String, title: MovieDetails ->
+                    lastPoster = k
+                    shelfPoster[shelf] = k
+                    hovered.value = title
+                    val t = shelf.substringBefore('/').toInt()
+                    val at = Shelf.moreCountries.indexOfFirst { it.name == shelf.substringAfter('/') }
+                    if (at >= 0 && at >= countriesShown[t] - 2) countriesShown[t] = at + 1 + COUNTRIES_AT_ONCE
+                }
+            }
             val onOpen = remember { { title: MovieDetails -> opened = listOf(title) } }
             val onHold = remember { { title: MovieDetails -> okHeld = true; opened = listOf(title) } }
             val onResume = remember { { left: Watching -> resume(left) } }
@@ -472,7 +492,8 @@ private fun TabShelves(
     // A tab's first visit makes every shelf and poster at once, which held the switch half a second on the TV: the
     // shelves in view come first, the rest one a frame after, well before Down can reach them.
     var made by remember { mutableIntStateOf(if (allAtOnce) Int.MAX_VALUE else SHELVES_AT_ONCE) }
-    LaunchedEffect(Unit) {
+    // Again when shelves are added.
+    LaunchedEffect(rows.size) {
         while (made < rows.size) {
             withFrameNanos { }
             made++
@@ -483,6 +504,9 @@ private fun TabShelves(
     CompositionLocalProvider(LocalBringIntoViewSpec provides rowScrolling) {
         rows.take(made).forEach { row ->
             key(row.id) {
+            if (row.action != null) {
+                ActionPill(null, row.title, Palette.Muted, active.value, focus = null, modifier = Modifier.padding(start = 18.dp, top = 8.dp, bottom = 8.dp), onClick = row.action)
+            } else {
             val shelf = "$tab/${row.id}"
             RowCard(live = false, verticalAlignment = Alignment.Top, padding = PaddingValues(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)) {
                 // Wide enough for the longest name, "Documentary", on one line.
@@ -544,6 +568,7 @@ private fun TabShelves(
                 }
             }
             }
+            }
         }
     }
     }
@@ -563,6 +588,9 @@ private fun shelfRows(
     mySeries: Map<AccountList, List<MovieDetails>>,
     movies: Shelves,
     tv: Shelves,
+    /** How many of the other countries to show, and the button that shows or hides them. */
+    countries: Int,
+    toggleCountries: () -> Unit,
     more: (MediaKind, Shelf) -> Unit,
 ): List<ShelfRow> = buildList {
     fun pick(films: List<MovieDetails>, series: List<MovieDetails>) = when (kind) {
@@ -580,19 +608,25 @@ private fun shelfRows(
         add(ShelfRow(it.name, it.title, it.note, pick(myFilms[it].orEmpty(), mySeries[it].orEmpty()), loading = pending(it !in myFilms, it !in mySeries)))
     }
     val shelves = if (kind == null) listOf(Shelf.Trending) else Shelf.of(kind)
-    shelves.forEach { shelf ->
+    fun add(shelf: Shelf) {
         // Home's Trending grows both kinds together, so films and series keep taking turns.
         val grow = listOfNotNull(MediaKind.Movie.takeIf { kind != MediaKind.Tv && movies.canGrow(shelf) }, MediaKind.Tv.takeIf { kind != MediaKind.Movie && tv.canGrow(shelf) })
         add(
             ShelfRow(
                 shelf.name, shelf.title, shelf.note, pick(movies.rows[shelf].orEmpty(), tv.rows[shelf].orEmpty()),
-                loading = pending(movies.fetchedAt == null, tv.fetchedAt == null),
+                // A country asked for later has no row until its first page is in.
+                loading = pending(movies.fetchedAt == null || shelf !in movies.rows, tv.fetchedAt == null || shelf !in tv.rows),
                 growing = pending(shelf in movies.busy, shelf in tv.busy),
                 more = if (grow.isEmpty()) null else { -> grow.forEach { k -> more(k, shelf) } },
             ),
         )
     }
-}.filter { it.titles.isNotEmpty() || it.loading }
+    shelves.forEach { add(it) }
+    if (kind != null) {
+        add(ShelfRow(ALL_COUNTRIES, if (countries == 0) "Show all countries" else "Hide other countries", "", emptyList(), action = toggleCountries))
+        Shelf.moreCountries.take(countries).forEach { add(it) }
+    }
+}.filter { it.titles.isNotEmpty() || it.loading || it.action != null }
 
 /** One shelf on the page: Continue, one of the account's lists or one of TMDB's. */
 private class ShelfRow(
@@ -608,12 +642,17 @@ private class ShelfRow(
     val growing: Boolean = false,
     /** Fetches its next page; null when there's no more, or one is on its way. */
     val more: (() -> Unit)? = null,
+    /** A button in place of a shelf. */
+    val action: (() -> Unit)? = null,
 )
 
 private val AccountList.title get() = if (this == AccountList.Favorites) "Favourites" else name
 private val AccountList.note get() = if (this == AccountList.Favorites) "Yours" else "To watch"
 
 private const val CONTINUE = "Continue"
+private const val ALL_COUNTRIES = "AllCountries"
+/** Country shelves added at a time, so showing them all doesn't ask TMDB for fifty at once. */
+private const val COUNTRIES_AT_ONCE = 5
 
 /**
  * Its own recompose scope: a State read in [content] recomposes only this, not the caller (a plain lambda passed
