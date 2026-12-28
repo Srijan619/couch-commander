@@ -164,6 +164,14 @@ class AppContainer(app: Application) {
                 if (open) launch { traktContinue.pull() }
             }
         }
+        // The playlist's catalogue is read once the page is up, so Play doesn't wait for it on the first title opened.
+        scope.launch {
+            combine(mediaPageOpen, iptvSource.source) { open, source -> open && source is IptvSource.Xtream }.collectLatest { wanted ->
+                if (!wanted) return@collectLatest
+                delay(CATALOGUE_WARM_DELAY_MS)
+                vod.warm()
+            }
+        }
         // Picks and watched films each time the page opens, after signing in or out of Trakt, and when something joins
         // or leaves Continue (played to the end, say). The picks themselves are only asked for once a day.
         scope.launch {
@@ -263,3 +271,6 @@ class LauncherApp : Application(), PlayerHostProvider, LiveHostProvider {
         RemoteServer(this, api, name).start()
     }
 }
+
+/** Lets the page draw and settle first: reading the catalogue keeps the TV busy. */
+private const val CATALOGUE_WARM_DELAY_MS = 1_500L

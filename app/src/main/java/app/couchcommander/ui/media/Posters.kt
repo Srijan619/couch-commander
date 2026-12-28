@@ -99,6 +99,9 @@ fun PosterTile(
     watched: Boolean = false,
     /** Holding OK; null where there's nothing to hold for. */
     onLongClick: (() -> Unit)? = null,
+    /** Smaller than a shelf's where many are shown at once. */
+    width: Dp = POSTER_WIDTH,
+    height: Dp = POSTER_HEIGHT,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -121,7 +124,7 @@ fun PosterTile(
                 contentDescription = "${title.title}, ${title.year}" + if (watched) ", watched" else ""
                 if (onLongClick != null) onLongClick("Show as a grid") { onLongClick(); true }
             }
-            .size(POSTER_WIDTH, POSTER_HEIGHT),
+            .size(width, height),
     ) {
         if (poster != null) {
             Image(poster, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())

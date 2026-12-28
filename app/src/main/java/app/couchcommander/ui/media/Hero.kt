@@ -123,7 +123,7 @@ private fun Fades() {
 
 /** The focused title's name, facts and the start of its plot, above the shelves; always [HERO_TEXT_HEIGHT] tall. */
 @Composable
-fun HeroText(title: MovieDetails?, accent: Color, modifier: Modifier = Modifier) {
+fun HeroText(title: MovieDetails?, accent: Color, modifier: Modifier = Modifier, extra: @Composable () -> Unit = {}) {
     Column(modifier.height(HERO_TEXT_HEIGHT), verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Bottom)) {
         if (title == null) return@Column
         Text(title.title, fontSize = 38.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp, lineHeight = 40.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 560.dp))
@@ -133,6 +133,7 @@ fun HeroText(title: MovieDetails?, accent: Color, modifier: Modifier = Modifier)
                 Text("★", fontSize = 12.sp, color = accent)
                 Text("%.1f".format(title.rating), fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.offset(x = (-6).dp))
             }
+            extra()
         }
         title.overview?.let {
             Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = Palette.Muted, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 480.dp))
