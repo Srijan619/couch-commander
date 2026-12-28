@@ -36,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -51,7 +52,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.graphics.FilterQuality
@@ -72,7 +72,10 @@ import app.iptv.VodPlays
 import app.iptv.IptvSource
 import app.iptv.Watching
 import app.couchcommander.data.media.TmdbAccount
+import app.couchcommander.data.media.ForYou
+import app.couchcommander.data.media.Pick
 import app.couchcommander.data.media.Shelf
+import app.couchcommander.data.media.suggestions
 import app.couchcommander.data.media.Shelves
 import app.player.VodPlayerActivity
 import app.couchcommander.ui.Icons
@@ -117,6 +120,9 @@ fun MediaScreen(
     media: MediaRepository,
     account: TmdbAccount,
     trakt: Trakt,
+    /** Trakt's recommendations and what's been watched. */
+    picks: ForYou.State,
+    onNotInterested: (Pick) -> Unit,
     played: ContinueWatching,
     /** The viewer's country (a code such as "FI") for where to watch; null when unknown. */
     country: String?,
@@ -134,6 +140,8 @@ fun MediaScreen(
     val session by account.session.collectAsStateWithLifecycle()
     val signIn by account.signIn.collectAsStateWithLifecycle()
     val traktUser by trakt.username.collectAsStateWithLifecycle()
+    // Asked again each time the page opens, so a picture changed on Trakt (or missed while offline) shows.
+    val traktAvatar by produceState<String?>(null, traktUser, active) { value = traktUser?.let { trakt.avatarUrl() ?: value } }
     val myFilms by account.lists(MediaKind.Movie).collectAsStateWithLifecycle()
     val mySeries by account.lists(MediaKind.Tv).collectAsStateWithLifecycle()
     val lately by played.all.collectAsStateWithLifecycle()
@@ -152,8 +160,8 @@ fun MediaScreen(
         }
     }
     val rowsByTab = kinds.mapIndexed { t, k ->
-        remember(k, lately, session != null, myFilms, mySeries, movies, tv, countriesShown[t]) {
-            shelfRows(k, lately, session != null, myFilms, mySeries, movies, tv, countriesShown[t], { countriesShown[t] = if (countriesShown[t] == 0) COUNTRIES_AT_ONCE else 0 }) { grow, shelf -> searchScope.launch { media.more(grow, shelf) } }
+        remember(k, lately, session != null, myFilms, mySeries, picks, movies, tv, countriesShown[t]) {
+            shelfRows(k, lately, session != null, myFilms, mySeries, picks, movies, tv, countriesShown[t], { countriesShown[t] = if (countriesShown[t] == 0) COUNTRIES_AT_ONCE else 0 }) { grow, shelf -> searchScope.launch { media.more(grow, shelf) } }
         }
     }
     val rows = rowsByTab[tab]
@@ -187,13 +195,19 @@ fun MediaScreen(
     // A Continue card's page was opened by holding OK, which is still down: its repeats and release are kept from
     // the page, so they don't press Play there.
     var okHeld by remember { mutableStateOf(false) }
+    // The shelf shown as a grid ("tab/shelf"), and the title that was held to open it.
+    var gridOf by remember { mutableStateOf<String?>(null) }
+    var gridStart by remember { mutableStateOf<MovieDetails?>(null) }
+    var watchedOpen by remember { mutableStateOf(false) }
+    // Each shelf's scroll, so closing the grid can bring the title it was left on back into its row.
+    val rowStates = remember { HashMap<String, LazyListState>() }
+    var returnTo by remember { mutableStateOf<Pair<String, Int>?>(null) }
     // Where focus was on the shelves, to go back to when the last page closes.
     val posterFocus = remember { HashMap<String, FocusRequester>() }
     val requester = remember { { key: String -> posterFocus.getOrPut(key) { FocusRequester() } } }
     var lastPoster by remember { mutableStateOf<String?>(null) }
     // Each shelf's last focused title, by tab and shelf: Up or Down back onto a shelf returns to it.
     val shelfPoster = remember { HashMap<String, String>() }
-    var inTabs by remember { mutableStateOf(false) }
     // The title the hero shows: the focused poster's, a moment after focus lands, so scrolling past doesn't load
     // every still on the way. Both are held as State and only read inside the hero's own composables: read here,
     // every arrow press would recompose the whole page, every shelf and poster (30 ms frames on the TV).
@@ -219,6 +233,8 @@ fun MediaScreen(
             searchOpen = false
             // Each visit opens on Home.
             tab = 0
+            gridOf = null
+            watchedOpen = false
             countriesShown.indices.forEach { countriesShown[it] = 0 }
         }
     }
@@ -254,11 +270,11 @@ fun MediaScreen(
         withFrameNanos { }
         warmed = true
     }
-    val shelvesActive = active && warm && opened.isEmpty() && !accountOpen && !searchOpen
+    val shelvesActive = active && warm && opened.isEmpty() && !accountOpen && !searchOpen && gridOf == null && !watchedOpen
     // The page hides around the hero's trailer while nobody presses a key.
     val immersion = rememberImmersion()
     // The search has its own Back while it's on top.
-    BackHandler(enabled = active && opened.isEmpty() && !searchOpen, onBack = onClose)
+    BackHandler(enabled = active && opened.isEmpty() && !searchOpen && gridOf == null && !watchedOpen, onBack = onClose)
     BackHandler(enabled = active && opened.isNotEmpty()) { opened = opened.dropLast(1) }
 
     // Focus on the open tab when the page opens, and back on the poster when the last title page closes.
@@ -272,6 +288,11 @@ fun MediaScreen(
         if (backToSearch) {
             backToSearch = false
             if (runCatching { searchFocus.requestFocus() }.isSuccess) return@LaunchedEffect
+        }
+        returnTo?.let { (shelf, index) ->
+            returnTo = null
+            rowStates[shelf]?.scrollToItem(index)
+            withFrameNanos { }
         }
         val target = lastPoster?.let { posterFocus[it] } ?: tabFocus[tab]
         runCatching { target.requestFocus() }.onFailure { runCatching { tabFocus[tab].requestFocus() } }
@@ -300,11 +321,18 @@ fun MediaScreen(
         Deferred { HeroBackdrop(hero.value, media, trailers = shelvesActive, fallback = backdrop, immersion = immersion) }
 
         // The bottom padding keeps the shelves clear of the footer's hints.
-        Column(Modifier.fillMaxSize().graphicsLayer { alpha = immersion.shown.value }.padding(start = 48.dp, end = 48.dp, top = 30.dp, bottom = FOOTER_SPACE)) {
+        Column(Modifier.fillMaxSize().graphicsLayer { alpha = immersion.shown.value }.padding(start = 48.dp, end = 48.dp, top = 30.dp, bottom = BOTTOM_SPACE)) {
             // The tabs share the title's line, leaving the height below to the hero.
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Movies & TV", fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 18.dp))
-                // First on the line: one Left from the tabs, where the page opens.
+                AccountButton(
+                    tmdb = session != null, trakt = traktUser != null, avatarUrl = traktAvatar.takeIf { traktUser != null }, accent = accent, active = shelvesActive, focus = accountFocus,
+                    modifier = Modifier.padding(end = 8.dp),
+                ) {
+                    accountView = AccountView.List
+                    accountOpen = true
+                }
+                // One Left from the tabs, where the page opens.
                 ActionPill(
                     Icons.Search, null, accent, shelvesActive, searchFocus,
                     modifier = Modifier.padding(end = 8.dp), description = "Search",
@@ -330,7 +358,6 @@ fun MediaScreen(
                             }
                         }
                     }
-                    .onFocusChanged { inTabs = it.hasFocus }
                     .focusGroup(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -342,14 +369,6 @@ fun MediaScreen(
                     }
                 }
             }
-                ActionPill(
-                    Icons.Person, if (session != null || traktUser != null) "Accounts" else "Sign in", accent, shelvesActive, accountFocus,
-                    modifier = Modifier.padding(end = 18.dp), description = "Accounts",
-                    trailing = { fg -> ConnectionBadges(tmdb = session != null, trakt = traktUser != null, onLight = fg == Palette.Ink) },
-                ) {
-                    accountView = AccountView.List
-                    accountOpen = true
-                }
                 Text(clock.time, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             }
             if (ready) {
@@ -383,6 +402,8 @@ fun MediaScreen(
             val onOpen = remember { { title: MovieDetails -> opened = listOf(title) } }
             val onHold = remember { { title: MovieDetails -> okHeld = true; opened = listOf(title) } }
             val onResume = remember { { left: Watching -> resume(left) } }
+            val onWatched = remember { { watchedOpen = true } }
+            val onGrid = remember { { shelf: String, title: MovieDetails -> okHeld = true; gridStart = title; gridOf = shelf } }
             Box(Modifier.padding(top = 20.dp)) {
                 (visitedTabs + tab).distinct().forEach { t ->
                     key(t) {
@@ -391,29 +412,13 @@ fun MediaScreen(
                         Box(Modifier.graphicsLayer { alpha = if (shown) 1f else 0f }) {
                             TabShelves(
                                 t, rowsByTab[t], shelfScrolls[t], focusable, pivot, rowScrolling, justInView, requester, shelfPoster,
-                                onFocused, onOpen, onHold, onResume, allAtOnce = !warm,
+                                onFocused, onOpen, onHold, onResume, onGrid, rowStates, onWatched, picks.watchedFilms, allAtOnce = !warm,
                             )
                         }
                     }
                 }
             }
         }
-
-        Row(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = immersion.shown.value }.padding(start = 48.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (ready) {
-                Icon(if (inTabs) Icons.ChevronDown else Icons.ArrowUp, null, tint = Palette.Muted, modifier = Modifier.size(14.dp))
-                Text(
-                    if (inTabs) "Down: titles" else "Up: search, Home, Movies, TV, account",
-                    fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Palette.Muted, modifier = Modifier.padding(start = 4.dp, end = 16.dp),
-                )
-            }
-            Text("Back: home", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Palette.Muted, modifier = Modifier.padding(end = 4.dp))
-            Icon(Icons.ChevronRight, null, tint = Palette.Muted, modifier = Modifier.size(14.dp))
-        }
-        Text(
-            "Data: TMDB", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Palette.Muted,
-            modifier = Modifier.align(Alignment.BottomEnd).graphicsLayer { alpha = immersion.shown.value }.padding(end = 48.dp, bottom = 18.dp),
-        )
 
         if (searchOpen && active) {
             SearchScreen(
@@ -430,6 +435,47 @@ fun MediaScreen(
             )
         }
 
+        val gridRow = gridOf?.let { shelf -> rows.firstOrNull { "$tab/${it.id}" == shelf } }
+        val start = gridStart
+        if (gridRow != null && start != null && gridRow.titles.isNotEmpty()) {
+            val shelf = "$tab/${gridRow.id}"
+            ShelfGrid(
+                name = gridRow.title,
+                note = gridRow.note,
+                titles = gridRow.titles,
+                start = start,
+                media = media,
+                accent = accent,
+                active = active && opened.isEmpty(),
+                watched = { gridRow.id in WATCHED_MARKED && it.kind == MediaKind.Movie && it.id in picks.watchedFilms },
+                more = gridRow.more,
+                onOpen = { opened = listOf(it) },
+                onClose = { left, index ->
+                    lastPoster = key(tab, gridRow.id, left)
+                    returnTo = shelf to index
+                    gridOf = null
+                },
+            )
+        } else if (gridOf != null) {
+            // The shelf emptied under the grid (its last pick hidden, say).
+            SideEffect { gridOf = null }
+        }
+
+        if (watchedOpen) {
+            WatchedGrid(
+                note = when (kind) { null -> "Films and series"; MediaKind.Movie -> "Films"; MediaKind.Tv -> "Series" },
+                history = picks.history(kind),
+                media = media,
+                accent = accent,
+                active = active && opened.isEmpty(),
+                onOpen = { opened = listOf(it) },
+                onClose = {
+                    lastPoster = buttonKey(tab, WATCHED)
+                    watchedOpen = false
+                },
+            )
+        }
+
         // The open title covers the shelves and the search; only the top one is drawn.
         opened.lastOrNull()?.let { title ->
             TitleScreen(
@@ -439,6 +485,10 @@ fun MediaScreen(
                 active = active,
                 country = country,
                 account = account,
+                watchedFilms = picks.watchedFilms,
+                onNotInterested = (if (title.kind == MediaKind.Movie) picks.films else picks.series)
+                    .firstOrNull { it.title.id == title.id }
+                    ?.let { pick -> { onNotInterested(pick) } },
                 onOpen = { opened = opened + it },
             )
         }
@@ -485,6 +535,12 @@ private fun TabShelves(
     onOpen: (MovieDetails) -> Unit,
     onHold: (MovieDetails) -> Unit,
     onResume: (Watching) -> Unit,
+    /** Holding OK on a poster: its shelf ("tab/shelf") as a grid. */
+    onGrid: (shelf: String, title: MovieDetails) -> Unit,
+    rowStates: HashMap<String, LazyListState>,
+    onWatched: () -> Unit,
+    /** Marked as watched on the shelves in [WATCHED_MARKED]. */
+    watchedFilms: Set<Int>,
     /** Behind the getting-ready notice, where nobody waits on a frame: every shelf straight away. */
     allAtOnce: Boolean = false,
 ) {
@@ -505,7 +561,9 @@ private fun TabShelves(
         rows.take(made).forEach { row ->
             key(row.id) {
             if (row.action != null) {
-                ActionPill(null, row.title, Palette.Muted, active.value, focus = null, modifier = Modifier.padding(start = 18.dp, top = 8.dp, bottom = 8.dp), onClick = row.action)
+                // Focus comes back to the Watched button when its grid closes.
+                val focus = if (row.id == WATCHED) requester(buttonKey(tab, row.id)) else null
+                ActionPill(null, row.title, Palette.Muted, active.value, focus = focus, modifier = Modifier.padding(start = 18.dp, top = 8.dp, bottom = 8.dp), onClick = if (row.id == WATCHED) onWatched else row.action)
             } else {
             val shelf = "$tab/${row.id}"
             RowCard(live = false, verticalAlignment = Alignment.Top, padding = PaddingValues(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)) {
@@ -517,7 +575,7 @@ private fun TabShelves(
                 if (row.titles.isEmpty()) {
                     SkeletonPosterRow(rememberPulse(), modifier = Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 8.dp))
                 } else {
-                val rowState = remember { LazyListState() }
+                val rowState = remember { rowStates.getOrPut(shelf) { LazyListState() } }
                 // A few titles from the end, the next page is fetched, so it's usually in before the end.
                 val more by rememberUpdatedState(row.more)
                 LaunchedEffect(rowState) {
@@ -559,7 +617,8 @@ private fun TabShelves(
                         if (left != null) {
                             ContinueTile(left, active, requester(k), onFocused = { onFocused(k, shelf, title) }, onLongClick = { onHold(title) }) { onResume(left) }
                         } else {
-                            PosterTile(title, active, requester(k), onFocused = { onFocused(k, shelf, title) }) { onOpen(title) }
+                            val watched = row.id in WATCHED_MARKED && title.kind == MediaKind.Movie && title.id in watchedFilms
+                            PosterTile(title, active, requester(k), onFocused = { onFocused(k, shelf, title) }, watched = watched, onLongClick = { onGrid(shelf, title) }) { onOpen(title) }
                         }
                     }
                     if (row.growing) items(GROWING_PLACEHOLDERS) { SkeletonPoster(rememberPulse()) }
@@ -586,6 +645,7 @@ private fun shelfRows(
     signedIn: Boolean,
     myFilms: Map<AccountList, List<MovieDetails>>,
     mySeries: Map<AccountList, List<MovieDetails>>,
+    picks: ForYou.State,
     movies: Shelves,
     tv: Shelves,
     /** How many of the other countries to show, and the button that shows or hides them. */
@@ -626,7 +686,20 @@ private fun shelfRows(
         add(ShelfRow(ALL_COUNTRIES, if (countries == 0) "Show all countries" else "Hide other countries", "", emptyList(), action = toggleCountries))
         Shelf.moreCountries.take(countries).forEach { add(it) }
     }
-}.filter { it.titles.isNotEmpty() || it.loading || it.action != null }
+}.filter { it.titles.isNotEmpty() || it.loading || it.action != null }.toMutableList().apply {
+    // Second, after Continue on Home and the Watchlist elsewhere; nothing already on either is suggested.
+    val known = myFilms[AccountList.Watchlist].orEmpty() + mySeries[AccountList.Watchlist].orEmpty() + lately.map { it.title }
+    val films = suggestions(picks.films, picks.watchedFilms, known)
+    val series = suggestions(picks.series, picks.watchedSeries, known)
+    val titles = when (kind) {
+        null -> mix(films, series)
+        MediaKind.Movie -> films
+        MediaKind.Tv -> series
+    }
+    if (titles.isNotEmpty()) add(minOf(1, size), ShelfRow(FOR_YOU, "For you", "From Trakt", titles))
+    // Last on the page: looked at now and then, so a button rather than a shelf. Its press is TabShelves' onWatched.
+    if (picks.history(kind).isNotEmpty()) add(ShelfRow(WATCHED, "Watched", "", emptyList(), action = {}))
+}
 
 /** One shelf on the page: Continue, one of the account's lists or one of TMDB's. */
 private class ShelfRow(
@@ -650,6 +723,11 @@ private val AccountList.title get() = if (this == AccountList.Favorites) "Favour
 private val AccountList.note get() = if (this == AccountList.Favorites) "Yours" else "To watch"
 
 private const val CONTINUE = "Continue"
+private const val FOR_YOU = "ForYou"
+private const val WATCHED = "Watched"
+private fun buttonKey(tab: Int, row: String) = "$tab/$row/button"
+/** The shelves whose watched films are marked: Trending, the Watchlist and Favourites. */
+private val WATCHED_MARKED = setOf(Shelf.Trending.name, AccountList.Watchlist.name, AccountList.Favorites.name)
 private const val ALL_COUNTRIES = "AllCountries"
 /** Country shelves added at a time, so showing them all doesn't ask TMDB for fifty at once. */
 private const val COUNTRIES_AT_ONCE = 5
@@ -681,8 +759,8 @@ private const val GROWING_PLACEHOLDERS = 3
 
 /** How long focus stays on a poster before the hero changes to it. */
 private const val HERO_SETTLE_MS = 250L
-/** Room under the content for the footer's hints (at 18 dp from the bottom). */
-private val FOOTER_SPACE = 52.dp
+/** Room under the shelves. */
+private val BOTTOM_SPACE = 18.dp
 /** How far below the top of the shelves the focused poster sits: its card's padding and the room it grows into. */
 private val SHELF_PIVOT = 14.dp
 

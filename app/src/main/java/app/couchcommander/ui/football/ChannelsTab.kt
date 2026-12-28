@@ -44,7 +44,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -320,7 +319,6 @@ private fun RailEntry(section: Section, open: Boolean, accent: Color, active: St
         Modifier
             .focusRequester(focus)
             .scale(if (focused) 1.04f else 1f)
-            .then(if (focused) Modifier.shadow(16.dp, shape, ambientColor = accent, spotColor = accent) else Modifier)
             .clip(shape)
             .background(if (focused) Palette.White else if (open) Palette.Raised else Color.Transparent)
             .focusProperties { canFocus = active.value }
@@ -373,7 +371,6 @@ private fun GridTile(
     Box(
         modifier
             .scale(if (focused) 1.05f else 1f)
-            .then(if (focused) Modifier.shadow(16.dp, shape, ambientColor = accent, spotColor = accent) else Modifier)
             .alpha(if (failed && !focused) 0.5f else 1f)
             .clip(shape)
             .background(if (focused) Palette.White else Palette.Raised)

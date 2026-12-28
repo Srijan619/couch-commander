@@ -1,5 +1,8 @@
 package app.couchcommander.ui.media
 
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.Icon
+import app.couchcommander.ui.Icons
 import android.view.KeyEvent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -9,6 +12,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -82,7 +86,7 @@ private val PosterGrounds = listOf(0xFF3A3F5C, 0xFF5B4A2E, 0xFF2E4A47, 0xFF6B3A2
 
 /**
  * A title's poster; its name and year on a plain ground until the poster loads (or when TMDB has none). Grows and
- * takes a white edge while focused. No glow, unlike the football page's tiles: the row clips it into a hard edge.
+ * takes a white edge while focused.
  */
 @Composable
 fun PosterTile(
@@ -91,6 +95,10 @@ fun PosterTile(
     active: State<Boolean>,
     focus: FocusRequester?,
     onFocused: () -> Unit,
+    /** A tick in the corner. */
+    watched: Boolean = false,
+    /** Holding OK; null where there's nothing to hold for. */
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -104,10 +112,15 @@ fun PosterTile(
             .scale(if (focused) 1.07f else 1f)
             .clip(shape)
             .background(PosterGrounds[Math.floorMod(title.title.hashCode(), PosterGrounds.size)])
-            .then(if (focused) Modifier.border(2.dp, Palette.White, shape) else Modifier)
+            // Focus is white on every poster; at rest a watched one keeps its gold edge.
+            .then(if (focused) Modifier.border(2.dp, Palette.White, shape) else if (watched) Modifier.border(2.dp, Gold, shape) else Modifier)
             .focusProperties { canFocus = active.value }
+            .then(if (onLongClick != null) Modifier.pressOrHold(onClick, onLongClick) else Modifier)
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "${title.title}, ${title.year}" }
+            .semantics {
+                contentDescription = "${title.title}, ${title.year}" + if (watched) ", watched" else ""
+                if (onLongClick != null) onLongClick("Show as a grid") { onLongClick(); true }
+            }
             .size(POSTER_WIDTH, POSTER_HEIGHT),
     ) {
         if (poster != null) {
@@ -118,6 +131,54 @@ fun PosterTile(
                 Text(title.year.toString(), color = Palette.Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
             }
         }
+        if (watched) Completed()
+    }
+}
+
+/**
+ * A watched film's poster, marked the way a game marks a finished story: dimmed a little, edged in gold, with a gold
+ * banner along the foot that says so.
+ */
+@Composable
+private fun BoxScope.Completed() {
+    Box(Modifier.fillMaxSize().background(Color(0x40000000)))
+    Row(
+        Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.horizontalGradient(listOf(GoldDeep, Gold, GoldDeep))).padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Check, contentDescription = null, tint = Palette.Ink, modifier = Modifier.size(11.dp))
+        Text("WATCHED", color = Palette.Ink, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+    }
+}
+
+private val Gold = Color(0xFFF6D365)
+private val GoldDeep = Color(0xFFD4A017)
+
+/**
+ * OK pressed calls [onClick], held calls [onLongClick]. Handled ahead of clickable, which stays for touch and
+ * semantics. A release whose press landed elsewhere (focus moved while OK was down) does nothing.
+ */
+@Composable
+private fun Modifier.pressOrHold(onClick: () -> Unit, onLongClick: () -> Unit): Modifier {
+    var pressed by remember { mutableStateOf(false) }
+    return onPreviewKeyEvent { e ->
+        val k = e.nativeKeyEvent
+        if (k.keyCode !in confirmKeys) return@onPreviewKeyEvent false
+        when (k.action) {
+            KeyEvent.ACTION_DOWN -> {
+                if (k.repeatCount == 0) pressed = true
+                else if (pressed && (k.isLongPress || k.eventTime - k.downTime >= LONG_PRESS_MS)) {
+                    pressed = false
+                    onLongClick()
+                }
+            }
+            KeyEvent.ACTION_UP -> {
+                if (pressed) onClick()
+                pressed = false
+            }
+        }
+        true
     }
 }
 
@@ -145,8 +206,6 @@ fun ContinueTile(
         if (watching.season != null && watching.episode != null) "S${watching.season} E${watching.episode}" else null,
         timeLeft(watching),
     ).joinToString(" · ")
-    // OK is handled here, ahead of clickable, to tell a press from a hold; clickable stays for touch and semantics.
-    var longFired by remember { mutableStateOf(false) }
     Box(
         Modifier
             .then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
@@ -155,24 +214,7 @@ fun ContinueTile(
             .background(PosterGrounds[Math.floorMod(title.title.hashCode(), PosterGrounds.size)])
             .then(if (focused) Modifier.border(2.dp, Palette.White, shape) else Modifier)
             .focusProperties { canFocus = active.value }
-            .onPreviewKeyEvent { e ->
-                val k = e.nativeKeyEvent
-                if (k.keyCode !in confirmKeys) return@onPreviewKeyEvent false
-                when (k.action) {
-                    KeyEvent.ACTION_DOWN -> {
-                        if (k.repeatCount == 0) longFired = false
-                        else if (!longFired && (k.isLongPress || k.eventTime - k.downTime >= LONG_PRESS_MS)) {
-                            longFired = true
-                            onLongClick()
-                        }
-                    }
-                    KeyEvent.ACTION_UP -> {
-                        if (!longFired) onClick()
-                        longFired = false
-                    }
-                }
-                true
-            }
+            .pressOrHold(onClick, onLongClick)
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
             .semantics {
                 contentDescription = "${title.title}, $line"

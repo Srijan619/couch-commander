@@ -30,7 +30,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -199,7 +198,6 @@ private fun ShortcutCard(s: Shortcut, accent: Color, modifier: Modifier) {
     Column(
         modifier
             .height(80.dp)
-            .then(if (focused) Modifier.shadow(16.dp, shape, ambientColor = accent, spotColor = accent) else Modifier)
             .clip(shape)
             .background(if (focused) Palette.White else Color.White.copy(alpha = 0.08f))
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = s.onClick)
@@ -251,7 +249,6 @@ private fun NextButton(accent: Color, onClick: () -> Unit) {
         fontSize = 13.sp,
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier
-            .then(if (focused) Modifier.shadow(12.dp, shape, ambientColor = accent, spotColor = accent) else Modifier)
             .clip(shape)
             .background(if (focused) Palette.White else Color.White.copy(alpha = 0.14f))
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)

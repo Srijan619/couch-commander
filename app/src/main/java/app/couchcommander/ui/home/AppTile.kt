@@ -28,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -114,8 +113,6 @@ private fun Tile(
                 scaleX = scale
                 scaleY = scale
             }
-            // Only the focused tile casts a shadow (the accent glow); a shadow per tile costs every frame.
-            .then(if (focused) Modifier.shadow(22.dp, TileShape, ambientColor = accent, spotColor = accent) else Modifier)
             .clip(TileShape)
             .then(background)
             .then(if (focused) Modifier.border(3.dp, Palette.White, TileShape) else Modifier)

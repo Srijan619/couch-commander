@@ -32,7 +32,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -68,7 +67,6 @@ fun TabPill(label: String, open: Boolean, accent: Color, active: Boolean, focus:
         Modifier
             .focusRequester(focus)
             .scale(if (focused) 1.06f else 1f)
-            .then(if (focused) Modifier.shadow(16.dp, shape, ambientColor = accent, spotColor = accent) else Modifier)
             .clip(shape)
             .background(if (focused) Palette.White else Color.Transparent)
             .focusProperties { canFocus = active }
@@ -146,7 +144,6 @@ fun ActionPill(
         modifier
             .then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
             .scale(if (focused) 1.06f else 1f)
-            .then(if (focused) Modifier.shadow(16.dp, shape, ambientColor = accent, spotColor = accent) else Modifier)
             .clip(shape)
             .background(if (focused) Palette.White else Palette.Raised)
             // Hidden off screen, nothing here may take focus (Right on home's last app would find it).

@@ -1,7 +1,14 @@
 package app.couchcommander.ui.media
 
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,7 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,16 +27,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.couchcommander.R
 import app.couchcommander.data.media.SignIn
+import app.couchcommander.ui.Icons
 import app.couchcommander.ui.PanelRow
 import app.couchcommander.ui.settings.TraktPanel
 import app.couchcommander.ui.theme.Palette
@@ -37,7 +54,7 @@ import app.media.TmdbSession
 import app.media.trakt.Trakt
 
 /** Which page of the accounts panel is showing: both accounts, or one's own. */
-enum class AccountView { List, Tmdb, Trakt }
+enum class AccountView { List, Tmdb, Trakt, Info }
 
 /**
  * Both accounts in one place, from the account pill on the Movies and TV page: a row each with who is signed in (or
@@ -59,6 +76,7 @@ fun AccountsPanel(
     when (view) {
         AccountView.Tmdb -> AccountPanel(session, signIn, accent, onRetry, onSignOut, onDismiss = { onView(AccountView.List) })
         AccountView.Trakt -> TraktPanel(trakt, accent, onDismiss = { onView(AccountView.List) })
+        AccountView.Info -> InfoPanel(accent, onDismiss = { onView(AccountView.List) })
         AccountView.List -> {
             BackHandler(onBack = onDismiss)
             val traktUser by trakt.username.collectAsStateWithLifecycle()
@@ -84,6 +102,7 @@ fun AccountsPanel(
                     )
                     PanelRow("TMDB", accent, { onView(AccountView.Tmdb) }, Modifier.focusRequester(first), value = session?.username ?: "Connect")
                     PanelRow("Trakt", accent, { onView(AccountView.Trakt) }, value = traktUser ?: "Connect")
+                    PanelRow("Info", accent, { onView(AccountView.Info) })
                     PanelRow("Done", accent, onDismiss)
                 }
             }
@@ -91,34 +110,96 @@ fun AccountsPanel(
     }
 }
 
-/**
- * Which accounts are signed in, as two small marks beside the account pill, each its own icon (a speech bubble for
- * TMDB, a ring with a toppling T for Trakt): green when connected, red when not. Each says so to a screen reader too,
- * and the icons differ in shape, so the state never rests on colour alone.
- */
+private const val FOCUS_TRIES = 30
+
+/** How to get around the page with the remote, and where its data comes from. */
 @Composable
-fun ConnectionBadges(tmdb: Boolean, trakt: Boolean, onLight: Boolean) {
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Badge(R.drawable.ic_account_tmdb, "TMDB", tmdb, onLight)
-        Badge(R.drawable.ic_account_trakt, "Trakt", trakt, onLight)
+private fun InfoPanel(accent: Color, onDismiss: () -> Unit) {
+    BackHandler(onBack = onDismiss)
+    val done = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+    // Asked again for a few frames until it lands: one request, as the list's row leaves, has been seen to be lost.
+    LaunchedEffect(Unit) {
+        repeat(FOCUS_TRIES) {
+            withFrameNanos { }
+            if (focused) return@LaunchedEffect
+            runCatching { done.requestFocus() }
+        }
+    }
+    Box(Modifier.fillMaxSize().background(Color(0x59000000))) {
+        Column(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .width(400.dp)
+                .background(Palette.Panel)
+                .padding(horizontal = 24.dp, vertical = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            val inset = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp)
+            Text("Info", fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 14.dp, bottom = 6.dp))
+            Text("Remote", fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = inset)
+            Text("Up from the shelves goes to Home, Movies and TV, with Search and Accounts beside them. Down goes back to the titles. Back returns to the home screen.", fontSize = 14.sp, color = Palette.Muted, modifier = inset)
+            Text("Grid view", fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = inset)
+            Text("Hold OK on a poster to see its whole shelf as a grid, with each title's picture, rating and description. OK opens a title; Back closes the grid. On Continue, holding OK opens the title's page. Watched, at the bottom of each tab, lists what you have seen.", fontSize = 14.sp, color = Palette.Muted, modifier = inset)
+            Text("Data", fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = inset)
+            Text("Films and series: TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.", fontSize = 14.sp, color = Palette.Muted, modifier = inset)
+            Text("For you and watch history: Trakt. Where to watch: JustWatch.", fontSize = 14.sp, color = Palette.Muted, modifier = inset)
+            PanelRow("Done", accent, onDismiss, Modifier.focusRequester(done).onFocusChanged { focused = it.isFocused })
+        }
     }
 }
 
-// Bright on the pill's dark ground over the blurred painting, deeper on the white one it turns when it has focus.
-private val Connected = Color(0xFF4ADE80)
-private val Disconnected = Color(0xFFFF6B6B)
-private val ConnectedOnLight = Color(0xFF15803D)
-private val DisconnectedOnLight = Color(0xFFB91C1C)
-
+/**
+ * The accounts button: the Trakt profile picture, or a person when there's none, in a ring, the left half for TMDB and the right for Trakt. Each half is green when
+ * that account is connected and yellow when it isn't. A screen reader hears the same in words.
+ */
 @Composable
-private fun Badge(icon: Int, name: String, connected: Boolean, onLight: Boolean) {
-    Icon(
-        painterResource(icon),
-        contentDescription = if (connected) "$name connected" else "$name not connected",
-        tint = when {
-            connected -> if (onLight) ConnectedOnLight else Connected
-            else -> if (onLight) DisconnectedOnLight else Disconnected
-        },
-        modifier = Modifier.size(22.dp),
-    )
+fun AccountButton(
+    tmdb: Boolean,
+    trakt: Boolean,
+    avatarUrl: String?,
+    accent: Color,
+    active: Boolean,
+    focus: FocusRequester,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    // Deeper on the white the button turns when it has focus.
+    fun ring(connected: Boolean) = when {
+        connected -> if (focused) Color(0xFF15803D) else Color(0xFF4ADE80)
+        else -> if (focused) Color(0xFFA16207) else Color(0xFFFACC15)
+    }
+    val avatar = rememberRemoteImage(avatarUrl, 34.dp)
+    fun said(connected: Boolean) = if (connected) "connected" else "not connected"
+    Box(
+        modifier
+            .focusRequester(focus)
+            .scale(if (focused) 1.06f else 1f)
+            .clip(CircleShape)
+            .background(if (focused) Palette.White else Palette.Raised)
+            .focusProperties { canFocus = active }
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "Accounts. TMDB ${said(tmdb)}, Trakt ${said(trakt)}" }
+            .size(34.dp)
+            .drawBehind {
+                val width = 2.dp.toPx()
+                val inset = Offset(width / 2, width / 2)
+                val oval = Size(size.width - width, size.height - width)
+                // Angles run clockwise from three o'clock: the left half starts at the bottom, the right at the top.
+                drawArc(ring(tmdb), 90f, 180f, useCenter = false, topLeft = inset, size = oval, style = Stroke(width))
+                drawArc(ring(trakt), 270f, 180f, useCenter = false, topLeft = inset, size = oval, style = Stroke(width))
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (avatar != null) {
+            // Inside the ring, with a sliver of the button's ground between them.
+            Image(avatar, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(27.dp).clip(CircleShape))
+        } else {
+            Icon(Icons.Person, contentDescription = null, tint = if (focused) Palette.Ink else Palette.White, modifier = Modifier.size(16.dp))
+        }
+    }
 }
+

@@ -222,6 +222,10 @@ class MediaRepository(private val dir: File, client: HttpClient, token: String) 
         return repos.getValue(title.kind).details(title.id)?.also { details.put(key, it) }
     }
 
+    /** [details] of a title known only by its TMDB id. */
+    suspend fun details(kind: MediaKind, id: Int): MovieDetails? =
+        details(MovieDetails(id = id, title = "", year = 0, rating = 0.0, kind = kind))
+
     /** Where to watch, by country, and titles like it; null when offline. */
     suspend fun extras(title: MovieDetails): TitleExtras? {
         val key = "${title.kind}/${title.id}"

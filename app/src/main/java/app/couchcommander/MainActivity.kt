@@ -327,6 +327,7 @@ private fun LauncherRoot(container: AppContainer, homePresses: MutableSharedFlow
         ) {
             val movies by container.media.shelves(MediaKind.Movie).collectAsStateWithLifecycle()
             val tv by container.media.shelves(MediaKind.Tv).collectAsStateWithLifecycle()
+            val picks by container.forYou.state.collectAsStateWithLifecycle()
             CompositionLocalProvider(LocalPerformanceMode provides config.performanceMode) {
             MediaScreen(
                 active = moviesShown,
@@ -336,6 +337,8 @@ private fun LauncherRoot(container: AppContainer, homePresses: MutableSharedFlow
                 tv = tv,
                 media = container.media,
                 account = container.tmdb,
+                picks = picks,
+                onNotInterested = { container.scope.launch { container.forYou.hide(it) } },
                 trakt = container.trakt,
                 played = container.played,
                 country = remember { Names.homeCountry(ZoneId.systemDefault().id, Locale.getDefault().country) },

@@ -24,7 +24,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.Role
@@ -48,7 +47,7 @@ fun PanelRow(
     value: String? = null,
     toggle: Boolean? = null,
     enabled: Boolean = true,
-    /** Inside a [PanelGroup] rows are square and don't glow: the group's rounded edge frames them. */
+    /** Inside a [PanelGroup] rows are square: the group's rounded edge frames them. */
     grouped: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -58,7 +57,6 @@ fun PanelRow(
     Row(
         modifier
             .fillMaxWidth()
-            .then(if (focused && !grouped) Modifier.shadow(16.dp, shape, ambientColor = accent, spotColor = accent) else Modifier)
             .clip(shape)
             .background(if (focused) Palette.White else Color.Transparent)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = if (toggle != null) Role.Switch else Role.Button, onClick = onClick)

@@ -1,5 +1,10 @@
 package app.couchcommander.ui.media
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Job
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -107,7 +112,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
  * When the IPTV panel has the title, Play comes first (Resume where it was left), with a chip for each version
  * when there are several, and a series' episodes play from their rows.
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun TitleScreen(
     title: MovieDetails,
@@ -116,6 +121,10 @@ fun TitleScreen(
     active: Boolean,
     country: String?,
     account: TmdbAccount,
+    /** Ticked in "More like this". */
+    watchedFilms: Set<Int>,
+    /** Hides the title from "For you"; null when it isn't one of its picks. */
+    onNotInterested: (() -> Unit)?,
     onOpen: (MovieDetails) -> Unit,
 ) {
     var trailerOpen by remember(title.id) { mutableStateOf(false) }
@@ -148,32 +157,49 @@ fun TitleScreen(
     var picked by remember(title.id) { mutableStateOf<Int?>(null) }
     val version = versions?.takeIf { it.isNotEmpty() }?.let { v -> (picked ?: VodPlays.pick(labels, null, watching)).coerceIn(v.indices) }
     val chosen = version?.let { versions?.getOrNull(it) }
-    var panelDone by remember(chosen?.id) { mutableStateOf(false) }
-    val panelEpisodes by produceState<List<VodEpisode>?>(null, chosen?.id) {
-        value = null
-        if (title.kind == MediaKind.Tv && chosen != null) value = container.vod.episodes(source, chosen)
-        panelDone = true
+    // The chosen version's episodes on the panel, with the version they're of. Another version's stay up until the new
+    // one's are in, so the page doesn't empty and fill again on every chip focus passes over.
+    var panel by remember(title.id) { mutableStateOf<Pair<String, List<VodEpisode>?>?>(null) }
+    LaunchedEffect(chosen?.id) {
+        val entry = chosen ?: return@LaunchedEffect
+        if (title.kind != MediaKind.Tv) return@LaunchedEffect
+        val cached = container.vod.cachedEpisodes(entry)
+        // Focus picks a version, so only the one it rests on is asked for: the panel takes bursts for flooding.
+        if (cached == null && picked != null) delay(VERSION_SETTLE_MS)
+        panel = entry.id to (cached ?: container.vod.episodes(source, entry))
     }
+    val panelEpisodes = panel?.second
     val byNumber = remember(panelEpisodes) { panelEpisodes?.associateBy { it.season to it.number }.orEmpty() }
     // A series carries on from the episode it was left at, else starts at the first (specials last).
     val upNext = panelEpisodes?.let { VodPlays.upNext(it, watching) }
     val canPlay = source is IptvSource.Xtream && chosen != null && (title.kind == MediaKind.Movie || upNext != null)
     // Play is still being worked out: the panel's versions, or a series' episodes on it.
-    val playPending = source is IptvSource.Xtream && (versions == null || (title.kind == MediaKind.Tv && chosen != null && !panelDone))
+    val playPending = source is IptvSource.Xtream && (versions == null || (title.kind == MediaKind.Tv && chosen != null && panel == null))
     val resumeAt = watching?.takeIf { title.kind == MediaKind.Movie || upNext != null }?.let { VodPlays.startAt(it, upNext) }?.takeIf { it > 0 }
 
+    val playScope = rememberCoroutineScope()
+    var starting by remember { mutableStateOf<Job?>(null) }
     /** Starts [episode] (or the film) at [startMs] in the chosen version; a series' next episode follows it. */
     fun play(episode: VodEpisode?, episodeTitle: String?, startMs: Long) {
         val src = source as? IptvSource.Xtream ?: return
         val entry = chosen ?: return
         val label = labels[version ?: return]
-        val p = if (episode == null) {
-            VodPlays.film(src, full, label, entry, startMs)
-        } else {
-            val names = episodeTitle?.let { mapOf(episode.number to it) }.orEmpty()
-            VodPlays.episode(src, full, label, panelEpisodes ?: listOf(episode), episode, startMs, names)
+        if (episode == null) {
+            VodPlayerActivity.start(context, VodPlays.film(src, full, label, entry, startMs))
+            return
         }
-        VodPlayerActivity.start(context, p)
+        if (starting?.isActive == true) return
+        // The page may still show another version's episodes: this one's own are looked up (kept once fetched).
+        starting = playScope.launch {
+            val own = container.vod.episodes(src, entry)
+            val same = own?.firstOrNull { it.season == episode.season && it.number == episode.number }
+            if (own == null || same == null) {
+                Toast.makeText(context, "$label doesn't have this episode right now", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val names = episodeTitle?.let { mapOf(same.number to it) }.orEmpty()
+            VodPlayerActivity.start(context, VodPlays.episode(src, full, label, own, same, startMs, names))
+        }
     }
 
     /** What Play does: carries on where it was left, in the chosen version. */
@@ -183,6 +209,24 @@ fun TitleScreen(
     }
 
     val session by account.session.collectAsStateWithLifecycle()
+    // Watched, by Trakt: a film from the account's watched films, a series once every aired episode is. Null for a
+    // series until Trakt has answered.
+    val traktUser by container.trakt.username.collectAsStateWithLifecycle()
+    var seriesSeen by remember(title.id, traktUser) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(title.id, traktUser) {
+        if (title.kind == MediaKind.Tv && traktUser != null) {
+            seriesSeen = container.trakt.showProgress(title.id)?.let { it.aired > 0 && it.completed >= it.aired }
+        }
+    }
+    val seen = if (traktUser == null) null else if (title.kind == MediaKind.Movie) title.id in watchedFilms else seriesSeen
+    // A second press is asked for where one would be costly: every episode at once, or taking history away.
+    var confirming by remember(title.id) { mutableStateOf(false) }
+    var saving by remember(title.id) { mutableStateOf(false) }
+    LaunchedEffect(confirming) {
+        if (!confirming) return@LaunchedEffect
+        delay(CONFIRM_MS)
+        confirming = false
+    }
     val scope = rememberCoroutineScope()
     // Where this title stands in the account; null until it's known, so the buttons don't show a guess.
     var mine by remember(title.id, session) { mutableStateOf<MovieAccountState?>(null) }
@@ -233,6 +277,7 @@ fun TitleScreen(
         canPlay -> "play"
         trailer != null -> "trailer"
         session != null -> "account"
+        onNotInterested != null -> "hide"
         seasons.isNotEmpty() -> "season"
         related.isNotEmpty() -> "related"
         else -> null
@@ -320,10 +365,10 @@ fun TitleScreen(
                         Text(it, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 5, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 520.dp).padding(top = 4.dp))
                     }
                     val accountPending = session != null && !mineDone
-                    if (canPlay || trailer != null || session != null || playPending || !detailsDone) {
+                    if (canPlay || trailer != null || session != null || playPending || !detailsDone || onNotInterested != null || seen != null) {
                         val pills = active && !trailerOpen && !rating
                         val pulse = if (playPending || !detailsDone || accountPending) rememberPulse() else null
-                        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (!canPlay && playPending && pulse != null) SkeletonPill(pulse)
                             if (canPlay) {
                                 val label = when {
@@ -340,6 +385,32 @@ fun TitleScreen(
                                 SkeletonPill(pulse, 128.dp)
                                 SkeletonPill(pulse, 84.dp)
                             }
+                            if (seen != null) {
+                                val label = when {
+                                    confirming && seen -> "Remove from history?"
+                                    confirming -> "Mark all episodes?"
+                                    seen -> "Watched"
+                                    else -> "Mark watched"
+                                }
+                                ActionPill(if (seen) Icons.Check else null, label, accent, pills, focus = null) {
+                                    if (!confirming && (seen || title.kind == MediaKind.Tv)) {
+                                        confirming = true
+                                    } else if (!saving) {
+                                        confirming = false
+                                        saving = true
+                                        scope.launch {
+                                            if (container.forYou.setWatched(title, !seen)) {
+                                                if (title.kind == MediaKind.Tv) seriesSeen = !seen
+                                                // Finished with: off Continue too.
+                                                if (!seen) withContext(Dispatchers.IO) { container.played.remove(title) }
+                                            } else {
+                                                Toast.makeText(context, "Couldn't reach Trakt", Toast.LENGTH_SHORT).show()
+                                            }
+                                            saving = false
+                                        }
+                                    }
+                                }
+                            }
                             mine?.let { m ->
                                 ActionPill(
                                     if (m.watchlist) Icons.Check else Icons.Plus, "Watchlist", accent, pills,
@@ -350,6 +421,13 @@ fun TitleScreen(
                                 }
                                 ActionPill(Icons.Star, m.rating?.let { "Rated ${MediaText.score(it)}" } ?: "Rate", accent, pills, focus = rateFocus) {
                                     rating = true
+                                }
+                            }
+                            if (onNotInterested != null) {
+                                ActionPill(null, "Not interested", accent, pills, focus = if (firstTarget == "hide") first else null) {
+                                    // The pill leaves with the pick: focus moves first.
+                                    if (firstTarget != "hide") runCatching { first.requestFocus() }
+                                    onNotInterested()
                                 }
                             }
                         }
@@ -374,15 +452,15 @@ fun TitleScreen(
                         }
                     }
                     if (watching != null) {
-                        // Both take it off Continue for now: nothing records what was watched yet. Focus goes
-                        // to the first button first, as these two leave with it.
+                        // Takes it off Continue; signed out of Trakt, "Mark watched" can do no more than that.
+                        // Focus goes to the first button first, as these leave with it.
                         fun forget() {
                             runCatching { first.requestFocus() }
                             scope.launch(Dispatchers.IO) { container.played.remove(title) }
                         }
                         Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             ActionPill(null, "Reset progress", accent, active && !trailerOpen && !rating, focus = null) { forget() }
-                            ActionPill(Icons.Check, "Mark watched", accent, active && !trailerOpen && !rating, focus = null) { forget() }
+                            if (traktUser == null) ActionPill(Icons.Check, "Mark watched", accent, active && !trailerOpen && !rating, focus = null) { forget() }
                         }
                     }
                     if (canPlay && labels.size > 1) {
@@ -506,7 +584,8 @@ fun TitleScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     itemsIndexed(related, key = { _, t -> t.id }) { i, t ->
-                        PosterTile(t, rememberUpdatedState(active), relatedRequester(i), onFocused = {}) { onOpen(t) }
+                        val watched = t.kind == MediaKind.Movie && t.id in watchedFilms
+                        PosterTile(t, rememberUpdatedState(active), relatedRequester(i), onFocused = {}, watched = watched) { onOpen(t) }
                     }
                 }
             }
@@ -600,6 +679,10 @@ private object InViewStays : BringIntoViewSpec {
 private val POSTER_LARGE_WIDTH = 170.dp
 /** How long focus rests on a season tab before its episodes are asked for. */
 private const val SEASON_SETTLE_MS = 250L
+/** How long a button waits for its second press. */
+private const val CONFIRM_MS = 4_000L
+/** How long focus stays on a version chip before the panel is asked for its episodes. */
+private const val VERSION_SETTLE_MS = 500L
 /** Rows shown while a season's length isn't known yet, and at most while it is. */
 private const val PLACEHOLDER_EPISODES = 6
 private const val MAX_PLACEHOLDER_EPISODES = 20

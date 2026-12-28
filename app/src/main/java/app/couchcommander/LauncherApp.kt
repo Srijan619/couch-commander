@@ -21,6 +21,7 @@ import app.iptv.VodRepository
 import app.iptv.WatchOption
 import app.couchcommander.data.media.KeystoreSessionStore
 import app.couchcommander.data.media.KeystoreTraktTokenStore
+import app.couchcommander.data.media.ForYou
 import app.couchcommander.data.media.MediaRepository
 import app.iptv.ContinueWatching
 import app.couchcommander.data.media.RemoteImages
@@ -107,6 +108,8 @@ class AppContainer(app: Application) {
     val traktScrobbler = TraktScrobbler(app.filesDir, trakt, scope)
     /** Films and episodes left partway on the phone (or anywhere on the Trakt account), onto [played]. */
     val traktContinue = TraktContinue(trakt, played, vod, { iptvSource.source.value }, media::details, media::episodes)
+    /** Trakt's recommendations, for the "For you" shelf, and what's been watched. */
+    val forYou = ForYou(app.filesDir, trakt, { kind, id -> media.details(kind, id) })
     /** Phones paired to play on the TV (see RemoteApi). */
     val remoteTokens = RemoteTokens(app.filesDir)
     val pairing = Pairing(remoteTokens)
@@ -160,6 +163,13 @@ class AppContainer(app: Application) {
                 MediaKind.entries.forEach { kind -> launch { media.refresh(kind, Instant.now()) } }
                 if (open) launch { traktContinue.pull() }
             }
+        }
+        // Picks and watched films each time the page opens, after signing in or out of Trakt, and when something joins
+        // or leaves Continue (played to the end, say). The picks themselves are only asked for once a day.
+        scope.launch {
+            val continued = played.all.map { all -> all.map { it.title.kind to it.title.id }.toSet() }.distinctUntilChanged()
+            combine(mediaPageOpen, trakt.username, continued) { open, user, titles -> Triple(open, user, titles) }
+                .collect { forYou.refresh(Instant.now()) }
         }
         // The account's watchlist and favourites each time the page opens while signed in (a phone or another app
         // may have changed them), and as soon as the saved session is read.
