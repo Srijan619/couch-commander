@@ -30,6 +30,8 @@ class TvPlayerHost(private val container: AppContainer) : PlayerHost {
     override val vod: VodRepository get() = container.vod
     override val played: ContinueWatching get() = container.played
     override val subtitles: OpenSubtitles? get() = container.subtitles
+    override val audioLanguage: String? get() = container.config.config.value.audioLanguage
+    override val subtitleLanguage: String? get() = container.config.config.value.subtitleLanguage
 
     override suspend fun episodeNames(title: MovieDetails, season: Int): Map<Int, String> =
         container.media.episodes(title, season)?.associate { it.number to it.title }.orEmpty()

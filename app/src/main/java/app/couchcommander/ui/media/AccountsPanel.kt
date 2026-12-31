@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -54,7 +56,15 @@ import app.media.TmdbSession
 import app.media.trakt.Trakt
 
 /** Which page of the accounts panel is showing: both accounts, or one's own. */
-enum class AccountView { List, Tmdb, Trakt, Info }
+enum class AccountView { List, Tmdb, Trakt, Info, Audio, Subtitles }
+
+/** The languages offered for audio and subtitles, by two-letter code. */
+private val LANGUAGES = listOf(
+    "en" to "English", "fi" to "Finnish", "sv" to "Swedish", "de" to "German",
+    "fr" to "French", "es" to "Spanish", "hi" to "Hindi",
+)
+
+private fun languageName(code: String?): String? = LANGUAGES.firstOrNull { it.first == code }?.second
 
 /**
  * Both accounts in one place, from the account pill on the Movies and TV page: a row each with who is signed in (or
@@ -71,12 +81,28 @@ fun AccountsPanel(
     onView: (AccountView) -> Unit,
     onRetry: () -> Unit,
     onSignOut: () -> Unit,
+    /** The usual audio and subtitle languages; null is English audio and no subtitles. */
+    audioLanguage: String?,
+    subtitleLanguage: String?,
+    onAudioLanguage: (String?) -> Unit,
+    onSubtitleLanguage: (String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     when (view) {
         AccountView.Tmdb -> AccountPanel(session, signIn, accent, onRetry, onSignOut, onDismiss = { onView(AccountView.List) })
         AccountView.Trakt -> TraktPanel(trakt, accent, onDismiss = { onView(AccountView.List) })
         AccountView.Info -> InfoPanel(accent, onDismiss = { onView(AccountView.List) })
+        AccountView.Audio -> LanguagePanel(
+            "Audio language", "Used when a film or series has it, unless you picked another track for that title.",
+            // English is what plays with nothing chosen, so it is stored as that.
+            LANGUAGES.map { (code, name) -> code.takeIf { it != "en" } to name }, audioLanguage, accent,
+            onPick = onAudioLanguage, onDismiss = { onView(AccountView.List) },
+        )
+        AccountView.Subtitles -> LanguagePanel(
+            "Subtitle language", "Turned on by itself when the file has it; otherwise the best online match is downloaded, using one of the day's downloads.",
+            listOf<Pair<String?, String>>(null to "Off") + LANGUAGES, subtitleLanguage, accent,
+            onPick = onSubtitleLanguage, onDismiss = { onView(AccountView.List) },
+        )
         AccountView.List -> {
             BackHandler(onBack = onDismiss)
             val traktUser by trakt.username.collectAsStateWithLifecycle()
@@ -102,6 +128,8 @@ fun AccountsPanel(
                     )
                     PanelRow("TMDB", accent, { onView(AccountView.Tmdb) }, Modifier.focusRequester(first), value = session?.username ?: "Connect")
                     PanelRow("Trakt", accent, { onView(AccountView.Trakt) }, value = traktUser ?: "Connect")
+                    PanelRow("Audio language", accent, { onView(AccountView.Audio) }, value = languageName(audioLanguage) ?: "English")
+                    PanelRow("Subtitles", accent, { onView(AccountView.Subtitles) }, value = languageName(subtitleLanguage) ?: "Off")
                     PanelRow("Info", accent, { onView(AccountView.Info) })
                     PanelRow("Done", accent, onDismiss)
                 }
@@ -111,6 +139,52 @@ fun AccountsPanel(
 }
 
 private const val FOCUS_TRIES = 30
+
+/** One language to pick from [options]; the current one has the focus, and picking goes back to the list. */
+@Composable
+private fun LanguagePanel(
+    title: String,
+    about: String,
+    options: List<Pair<String?, String>>,
+    selected: String?,
+    accent: Color,
+    onPick: (String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    BackHandler(onBack = onDismiss)
+    val current = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+    val at = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
+    LaunchedEffect(Unit) {
+        repeat(FOCUS_TRIES) {
+            withFrameNanos { }
+            if (focused) return@LaunchedEffect
+            runCatching { current.requestFocus() }
+        }
+    }
+    Box(Modifier.fillMaxSize().background(Color(0x59000000))) {
+        Column(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .width(400.dp)
+                .background(Palette.Panel)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(title, fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 14.dp, bottom = 6.dp))
+            Text(about, fontSize = 14.sp, color = Palette.Muted, modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp))
+            options.forEachIndexed { i, (code, name) ->
+                PanelRow(
+                    name, accent, { onPick(code); onDismiss() },
+                    if (i == at) Modifier.focusRequester(current).onFocusChanged { focused = it.isFocused } else Modifier,
+                    value = if (i == at) "✓" else null,
+                )
+            }
+        }
+    }
+}
 
 /** How to get around the page with the remote, and where its data comes from. */
 @Composable

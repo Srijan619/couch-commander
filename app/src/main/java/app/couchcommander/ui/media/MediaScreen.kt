@@ -496,6 +496,8 @@ fun MediaScreen(
         if (active && !warm) WarmingUp()
 
         if (accountOpen && active) {
+            val settings = remember { (context.applicationContext as LauncherApp).container.config }
+            val config by settings.config.collectAsStateWithLifecycle()
             AccountsPanel(
                 session = session,
                 signIn = signIn,
@@ -505,6 +507,10 @@ fun MediaScreen(
                 onView = { accountView = it },
                 onRetry = account::startSignIn,
                 onSignOut = account::signOut,
+                audioLanguage = config.audioLanguage,
+                subtitleLanguage = config.subtitleLanguage,
+                onAudioLanguage = { code -> settings.update { it.copy(audioLanguage = code) } },
+                onSubtitleLanguage = { code -> settings.update { it.copy(subtitleLanguage = code) } },
                 onDismiss = {
                     backToAccount = true
                     accountOpen = false

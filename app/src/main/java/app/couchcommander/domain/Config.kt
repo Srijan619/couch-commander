@@ -28,6 +28,10 @@ data class LauncherConfig(
      * and nothing made ahead, so the page opens at once with no "getting ready" notice. The Trailer button still plays one.
      */
     val performanceMode: Boolean = false,
+    /** The usual audio language of films and series, as a two-letter code; null is English. */
+    val audioLanguage: String? = null,
+    /** The usual subtitle language, as a two-letter code; null leaves subtitles off. */
+    val subtitleLanguage: String? = null,
     /** Teams whose next match or live score shows on home. None: the football block is hidden. */
     val footballTeams: List<FootballTeam> = emptyList(),
     /** Leagues with a tab on the football page, in tab order. Only the football page reads them, never home or the screensaver. */
