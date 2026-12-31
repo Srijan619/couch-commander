@@ -36,6 +36,8 @@ class TvPlayerHost(private val container: AppContainer) : PlayerHost {
     override suspend fun episodeNames(title: MovieDetails, season: Int): Map<Int, String> =
         container.media.episodes(title, season)?.associate { it.number to it.title }.orEmpty()
 
+    override suspend fun imdbId(title: MovieDetails): String? = container.media.imdbId(title)
+
     override suspend fun cast(title: MovieDetails, season: Int?, episode: Int?): List<TitleCredit> =
         container.media.cast(title, season, episode)
 

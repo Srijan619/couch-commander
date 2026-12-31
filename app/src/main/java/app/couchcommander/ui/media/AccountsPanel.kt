@@ -219,6 +219,7 @@ private fun InfoPanel(accent: Color, onDismiss: () -> Unit) {
             Text("Data", fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = inset)
             Text("Films and series: TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.", fontSize = 14.sp, color = Palette.Muted, modifier = inset)
             Text("For you and watch history: Trakt. Where to watch: JustWatch.", fontSize = 14.sp, color = Palette.Muted, modifier = inset)
+            Text("Intro and credits times: contains data from IntroDB (introdb.app), available under the ODbL.", fontSize = 14.sp, color = Palette.Muted, modifier = inset)
             PanelRow("Done", accent, onDismiss, Modifier.focusRequester(done).onFocusChanged { focused = it.isFocused })
         }
     }

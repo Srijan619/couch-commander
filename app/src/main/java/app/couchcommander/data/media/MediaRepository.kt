@@ -233,6 +233,9 @@ class MediaRepository(private val dir: File, client: HttpClient, token: String) 
         return repos.getValue(title.kind).extras(title.id)?.also { extras.put(key, it) }
     }
 
+    /** [title]'s IMDb id; null when TMDB has none or offline. */
+    suspend fun imdbId(title: MovieDetails): String? = repos.getValue(title.kind).imdbId(title.id)
+
     /** A series' episodes in [season], in order; null when offline. */
     suspend fun episodes(title: MovieDetails, season: Int): List<Episode>? {
         val key = "${title.id}/$season"
