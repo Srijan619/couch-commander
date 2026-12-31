@@ -159,6 +159,7 @@ fun SettingsPanel(
                         )
                     },
                     { PanelRow("IPTV playlist", accent, onPlaylist, value = playlist, grouped = true) },
+                    { PanelRow("Flash live updates", accent, { onUpdate { it.copy(flashScores = !it.flashScores) } }, toggle = config.flashScores, grouped = true) },
                     { PanelRow("Football in screensaver", accent, { onUpdate { it.copy(ambientFootball = !it.ambientFootball) } }, toggle = config.ambientFootball, grouped = true) },
                 ),
             )

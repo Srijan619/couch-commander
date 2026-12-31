@@ -7,6 +7,9 @@
     <!-- Sets the art screensaver from settings (Google TV hides it). Only adb grants this: scripts/set-home.sh. -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
 
+    <!-- Live score flashes over other apps. Granted over adb too: scripts/set-home.sh. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.software.live_tv" android:required="false" />

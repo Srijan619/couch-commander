@@ -58,6 +58,8 @@ case $MODE in
 
     # Lets Settings › Screensaver switch to the art screensaver, which Google TV's own settings don't list.
     a pm grant "$APP" android.permission.WRITE_SECURE_SETTINGS
+    # Lets live score flashes appear over other apps.
+    a appops set "$APP" SYSTEM_ALERT_WINDOW allow
 
     for pkg in "$RECOVERY" "${LAUNCHERS[@]}"; do
       installed "$pkg" && a pm disable-user --user 0 "$pkg"

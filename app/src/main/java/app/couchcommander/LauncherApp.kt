@@ -27,6 +27,9 @@ import app.iptv.ContinueWatching
 import app.couchcommander.data.media.RemoteImages
 import app.couchcommander.data.media.TmdbAccount
 import app.couchcommander.data.media.TraktScrobbler
+import app.couchcommander.domain.ScoreFlash
+import app.couchcommander.domain.scoreFlashes
+import app.couchcommander.system.FlashOverlay
 import app.couchcommander.remote.PairActivity
 import app.couchcommander.remote.Pairing
 import app.couchcommander.remote.RemoteApi
@@ -66,6 +69,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -198,6 +203,21 @@ class AppContainer(app: Application) {
                     football.refresh(teams, Instant.now())
                     delay(FOOTBALL_TICK_MS)
                 }
+            }
+        }
+        // Live news over whatever is on screen. Switching it on shows a sample, so it's plain what will appear.
+        scope.launch {
+            val overlay = FlashOverlay(app)
+            config.config.map { it.flashScores }.distinctUntilChanged().drop(1).filter { it }
+                .collect { overlay.show(ScoreFlash("Flash live updates is on", "Goals will appear like this")) }
+        }
+        scope.launch {
+            val overlay = FlashOverlay(app)
+            var before = football.matches.value
+            football.matches.collect { matches ->
+                val news = scoreFlashes(before, matches, Instant.now())
+                before = matches
+                if (config.config.value.flashScores) news.forEach { overlay.show(it) }
             }
         }
         // League pages every 12 hours; while the football page is open, the day's scores each minute when a

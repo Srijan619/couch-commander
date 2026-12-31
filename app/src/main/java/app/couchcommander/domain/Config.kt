@@ -19,6 +19,8 @@ data class LauncherConfig(
     val ambientInfo: Boolean = true,
     /** The followed teams' next match or live score in the screensaver, as on home. */
     val ambientFootball: Boolean = true,
+    /** Goals and other live news of the followed teams pop up over whatever is on screen (see FlashOverlay). */
+    val flashScores: Boolean = false,
     /** Seconds without a key press before the app dock slides back below the screen; 0 keeps it up. */
     val dockHideSeconds: Int = 60,
     /** The apps stay on screen at the bottom of home instead of waiting below it behind the "Apps" handle. */
