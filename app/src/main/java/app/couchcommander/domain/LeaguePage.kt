@@ -29,7 +29,7 @@ object LeaguePage {
         val played = matches.filter { !it.cancelled }
         // A match past midnight that's still on counts as today's.
         val todays = played.filter { day(it) == today || it.liveAt(now) }
-        // A match Footy never marked finished is over all the same, a while after kickoff.
+        // A match GOAL API never marked finished is over all the same, a while after kickoff.
         val (results, open) = todays.partition { it.finished || !now.isBefore(it.kickoff.plus(MatchTimes.STALE_AFTER)) }
         val ordered = open.sortedWith(compareBy<FootballMatch> { if (it.liveAt(now)) 0 else 1 }.thenBy { it.kickoffEpochMillis }) +
             results.sortedBy { it.kickoffEpochMillis }

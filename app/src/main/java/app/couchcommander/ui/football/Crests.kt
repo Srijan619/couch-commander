@@ -9,7 +9,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalContext
 import app.couchcommander.LauncherApp
 import app.football.CrestColor
-import app.football.Footy
+import app.football.Badges
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -24,8 +24,8 @@ private val tones = ConcurrentHashMap<Int, Int>()
 @Composable
 fun rememberCrest(teamId: Int): Crest {
     val logos = (LocalContext.current.applicationContext as LauncherApp).container.logos
-    val url = Footy.crestUrl(teamId, small = true)
-    val crest by produceState(Crest(url?.let { logos.cached(it) }?.image, tones[teamId]?.toTone()), teamId) {
+    val url = Badges.crestUrl(teamId, small = true)
+    val crest by produceState(Crest(url?.let { logos.cached(it) }?.image, tones[teamId]?.toTone()), teamId, url) {
         if (url == null) return@produceState
         val logo = logos.load(url) ?: return@produceState
         val tone = tones[teamId] ?: withContext(Dispatchers.Default) {

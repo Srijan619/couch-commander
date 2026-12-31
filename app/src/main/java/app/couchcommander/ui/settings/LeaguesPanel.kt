@@ -51,7 +51,7 @@ private const val SEARCH_DEBOUNCE_MS = 400L
 
 /**
  * Choose the leagues that get a tab on the football page. Search by name with the TV's on-screen keyboard; results come
- * from Footy through football-core. Home and the screensaver never show them. Back returns to the football page.
+ * from GOAL API through football-core. Home and the screensaver never show them. Back returns to the football page.
  */
 @Composable
 fun LeaguesPanel(

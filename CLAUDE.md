@@ -19,7 +19,7 @@ that include them, so build those too. Read the file you need by name, not the w
   `MovieDetails`, `Episodes`, `Search`, `People`, `Credits`, `TitleExtras`, `Images`, `TmdbAccount`, and
   `trakt/Trakt.kt` with `trakt/TraktAuth.kt`. README covers the tokens and sign-in flows.
 - `../football-core` (`app.football`, plain JVM; also in focus-launcher and garbled): fixtures and live scores.
-  `Footy` (the API), `FootballRepository` (followed teams), `LeagueRepository`, `FootballBoard`, `CrestColor`.
+  `GoalApi` (GOAL API through our relay), `FootballRepository` (followed teams), `LeagueRepository`, `FootballBoard`, `CrestColor`.
 
 `../garbled` (phone app) and `../focus-launcher` (phone launcher) are separate apps, not dependencies.
 

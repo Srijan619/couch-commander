@@ -192,6 +192,8 @@ class AppContainer(app: Application) {
         scope.launch {
             config.config.map { it.footballTeams }.distinctUntilChanged().collectLatest { teams ->
                 if (teams.isEmpty()) return@collectLatest
+                // Goals as they happen, between the ticks.
+                launch { football.listen() }
                 while (true) {
                     football.refresh(teams, Instant.now())
                     delay(FOOTBALL_TICK_MS)

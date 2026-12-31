@@ -51,7 +51,7 @@ private const val SEARCH_DEBOUNCE_MS = 400L
 
 /**
  * Follow or stop following football teams. Search by club name with the TV's on-screen keyboard; results come from
- * Footy through football-core. Back returns to settings.
+ * GOAL API through football-core. Back returns to settings.
  */
 @Composable
 fun TeamsPanel(

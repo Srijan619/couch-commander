@@ -37,7 +37,7 @@ class LeaguePageTest {
     }
 
     @Test
-    fun `a match Footy never finished counts as a result`() {
+    fun `a match GOAL API never finished counts as a result`() {
         val stuck = m(1, "2026-10-17T09:00:00Z", 1 to 1)
         val day = LeaguePage.today(listOf(stuck), now, zone)
         assertEquals(0, day.firstResult)

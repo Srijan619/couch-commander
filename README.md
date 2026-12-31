@@ -86,7 +86,7 @@ When the art screensaver is on, pressing **Screensaver** opens the system page, 
 
 Settings › Football › **Teams**: search a club and follow it. Home then shows its next match top right, a countdown in the last three hours, the live score and minute during the match, and the result for a while after.
 
-The data side (Footy API, caching, live polling, which match to feature) is the shared [`football-core`](../football-core) library, also used by focus-launcher's widget. Both apps pull it in with `includeBuild("../football-core")`, so keep the three folders side by side. Its tests run from either app: `./gradlew :football-core:test`. The data host is kept out of git: set `FOOTY_BASE_URL` in the environment or in `football-core/.env` (copy `.env.example`), or the build stops and says so. Only the wording and look live here (`domain/FootballText.kt`, `ui/home/HomeScreen.kt`).
+The data side (GOAL API, caching, live polling, which match to feature) is the shared [`football-core`](../football-core) library, also used by focus-launcher's widget. Both apps pull it in with `includeBuild("../football-core")`, so keep the three folders side by side. Its tests run from either app: `./gradlew :football-core:test`. The data host is kept out of git: set `FOOTY_BASE_URL` in the environment or in `football-core/.env` (copy `.env.example`), or the build stops and says so. Only the wording and look live here (`domain/FootballText.kt`, `ui/home/HomeScreen.kt`).
 
 ### Where to watch (IPTV)
 
