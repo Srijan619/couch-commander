@@ -50,6 +50,13 @@ object Icons {
     /** Rate. */
     val Star: ImageVector = stroke("star", "M12 3.5l2.6 5.3 5.9.9-4.25 4.1 1 5.8L12 16.9l-5.25 2.7 1-5.8L3.5 9.7l5.9-.9z")
 
+    /** The shelves of the Movies and TV page: the watchlist, trending, picks for you, new releases, the countries. */
+    val Bookmark: ImageVector = stroke("bookmark", "M6 4h12v17l-6-4-6 4z")
+    val Trending: ImageVector = stroke("trending", "M3 17l6-6 4 4 8-8", "M15 7h6v6")
+    val Sparkle: ImageVector = stroke("sparkle", "M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z")
+    val Clock: ImageVector = stroke("clock", "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0", "M12 7v5l3 3")
+    val Globe: ImageVector = stroke("globe", "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0", "M3 12h18", "M12 3c3 2.5 3 15.5 0 18c-3-2.5-3-15.5 0-18")
+
     private fun stroke(name: String, vararg paths: String): ImageVector =
         ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
             paths.forEach { d ->

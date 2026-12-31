@@ -61,9 +61,9 @@ import app.media.MovieDetails
 
 val POSTER_WIDTH = 100.dp
 val POSTER_HEIGHT = 150.dp
-/** Continue's cards: a 16:9 still, about as tall as a poster. */
-val CONTINUE_WIDTH = 256.dp
-val CONTINUE_HEIGHT = 144.dp
+/** Continue's cards: a 16:9 still, exactly as tall as a poster, so its shelf is as tall as the others. */
+val CONTINUE_WIDTH = 267.dp
+val CONTINUE_HEIGHT = POSTER_HEIGHT
 
 /**
  * An image from TMDB's CDN, decoded about [width] wide; null until the first one loads, or without a [url]. A new

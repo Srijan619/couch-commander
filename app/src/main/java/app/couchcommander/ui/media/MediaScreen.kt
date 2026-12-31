@@ -1,5 +1,25 @@
 package app.couchcommander.ui.media
 
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import app.couchcommander.data.media.Seen
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import android.view.KeyEvent
 import android.webkit.WebView
 import androidx.activity.compose.BackHandler
@@ -159,12 +179,22 @@ fun MediaScreen(
             if (k != null) Shelf.moreCountries.take(shown).forEach { searchScope.launch { media.load(k, it) } }
         }
     }
+    val watched = kinds.map { k -> watchedShelf(picks.history(k), media, active && k == kinds[tab]) }
+    var countriesOpen by remember { mutableStateOf(false) }
     val rowsByTab = kinds.mapIndexed { t, k ->
-        remember(k, lately, session != null, myFilms, mySeries, picks, movies, tv, countriesShown[t]) {
-            shelfRows(k, lately, session != null, myFilms, mySeries, picks, movies, tv, countriesShown[t], { countriesShown[t] = if (countriesShown[t] == 0) COUNTRIES_AT_ONCE else 0 }) { grow, shelf -> searchScope.launch { media.more(grow, shelf) } }
+        remember(k, lately, session != null, myFilms, mySeries, picks, movies, tv, watched[t]) {
+            shelfRows(k, lately, session != null, myFilms, mySeries, picks, movies, tv, watched[t], {
+                countriesShown[t] = maxOf(countriesShown[t], COUNTRIES_AT_ONCE)
+                countriesOpen = true
+            }) { grow, shelf -> searchScope.launch { media.more(grow, shelf) } }
         }
     }
     val rows = rowsByTab[tab]
+    val countryRows = remember(kind, countriesShown[tab], movies, tv) {
+        Shelf.moreCountries.take(countriesShown[tab])
+            .map { tmdbRow(it, kind, movies, tv) { grow, shelf -> searchScope.launch { media.more(grow, shelf) } } }
+            .filter { it.titles.isNotEmpty() || it.loading }
+    }
     // Some shelf has a title to show (and to focus); until then the hero says what's coming.
     val ready = rows.any { it.titles.isNotEmpty() }
     var accountOpen by remember { mutableStateOf(false) }
@@ -198,7 +228,6 @@ fun MediaScreen(
     // The shelf shown as a grid ("tab/shelf"), and the title that was held to open it.
     var gridOf by remember { mutableStateOf<String?>(null) }
     var gridStart by remember { mutableStateOf<MovieDetails?>(null) }
-    var watchedOpen by remember { mutableStateOf(false) }
     // Each shelf's scroll, so closing the grid can bring the title it was left on back into its row.
     val rowStates = remember { HashMap<String, LazyListState>() }
     var returnTo by remember { mutableStateOf<Pair<String, Int>?>(null) }
@@ -234,7 +263,7 @@ fun MediaScreen(
             // Each visit opens on Home.
             tab = 0
             gridOf = null
-            watchedOpen = false
+            countriesOpen = false
             countriesShown.indices.forEach { countriesShown[it] = 0 }
         }
     }
@@ -270,11 +299,11 @@ fun MediaScreen(
         withFrameNanos { }
         warmed = true
     }
-    val shelvesActive = active && warm && opened.isEmpty() && !accountOpen && !searchOpen && gridOf == null && !watchedOpen
+    val shelvesActive = active && warm && opened.isEmpty() && !accountOpen && !searchOpen && gridOf == null && !countriesOpen
     // The page hides around the hero's trailer while nobody presses a key.
     val immersion = rememberImmersion()
     // The search has its own Back while it's on top.
-    BackHandler(enabled = active && opened.isEmpty() && !searchOpen && gridOf == null && !watchedOpen, onBack = onClose)
+    BackHandler(enabled = active && opened.isEmpty() && !searchOpen && gridOf == null && !countriesOpen, onBack = onClose)
     BackHandler(enabled = active && opened.isNotEmpty()) { opened = opened.dropLast(1) }
 
     // Focus on the open tab when the page opens, and back on the poster when the last title page closes.
@@ -394,15 +423,11 @@ fun MediaScreen(
                     lastPoster = k
                     shelfPoster[shelf] = k
                     hovered.value = title
-                    val t = shelf.substringBefore('/').toInt()
-                    val at = Shelf.moreCountries.indexOfFirst { it.name == shelf.substringAfter('/') }
-                    if (at >= 0 && at >= countriesShown[t] - 2) countriesShown[t] = at + 1 + COUNTRIES_AT_ONCE
                 }
             }
             val onOpen = remember { { title: MovieDetails -> opened = listOf(title) } }
             val onHold = remember { { title: MovieDetails -> okHeld = true; opened = listOf(title) } }
             val onResume = remember { { left: Watching -> resume(left) } }
-            val onWatched = remember { { watchedOpen = true } }
             val onGrid = remember { { shelf: String, title: MovieDetails -> okHeld = true; gridStart = title; gridOf = shelf } }
             Box(Modifier.padding(top = 20.dp)) {
                 (visitedTabs + tab).distinct().forEach { t ->
@@ -412,7 +437,7 @@ fun MediaScreen(
                         Box(Modifier.graphicsLayer { alpha = if (shown) 1f else 0f }) {
                             TabShelves(
                                 t, rowsByTab[t], shelfScrolls[t], focusable, pivot, rowScrolling, justInView, requester, shelfPoster,
-                                onFocused, onOpen, onHold, onResume, onGrid, rowStates, onWatched, picks.watchedFilms, allAtOnce = !warm,
+                                onFocused, onOpen, onHold, onResume, onGrid, rowStates, picks.watchedFilms, allAtOnce = !warm,
                             )
                         }
                     }
@@ -435,7 +460,37 @@ fun MediaScreen(
             )
         }
 
-        val gridRow = gridOf?.let { shelf -> rows.firstOrNull { "$tab/${it.id}" == shelf } }
+        if (countriesOpen) {
+            CountriesScreen(
+                tab = tab,
+                rows = countryRows,
+                title = if (kind == MediaKind.Tv) "Series by country" else "Films by country",
+                active = active && opened.isEmpty() && gridOf == null,
+                requester = requester,
+                last = { lastPoster },
+                onFocused = { k, shelf, title ->
+                    lastPoster = k
+                    shelfPoster[shelf] = k
+                    // A shelf or two from the end, the next countries are asked for.
+                    val at = Shelf.moreCountries.indexOfFirst { it.name == shelf.substringAfter('/') }
+                    if (at >= 0 && at >= countriesShown[tab] - 2) countriesShown[tab] = at + 1 + COUNTRIES_AT_ONCE
+                },
+                shelfPoster = shelfPoster,
+                onOpen = { opened = listOf(it) },
+                onHold = { okHeld = true; opened = listOf(it) },
+                onGrid = { shelf, title -> okHeld = true; gridStart = title; gridOf = shelf },
+                rowStates = rowStates,
+                returnTo = {
+                    returnTo?.also { returnTo = null }
+                },
+                onClose = {
+                    lastPoster = "$tab/$ALL_COUNTRIES"
+                    countriesOpen = false
+                },
+            )
+        }
+
+        val gridRow = gridOf?.let { shelf -> (rows + countryRows).firstOrNull { "$tab/${it.id}" == shelf } }
         val start = gridStart
         if (gridRow != null && start != null && gridRow.titles.isNotEmpty()) {
             val shelf = "$tab/${gridRow.id}"
@@ -449,6 +504,7 @@ fun MediaScreen(
                 active = active && opened.isEmpty(),
                 watched = { gridRow.id in WATCHED_MARKED && it.kind == MediaKind.Movie && it.id in picks.watchedFilms },
                 more = gridRow.more,
+                about = { gridRow.about?.invoke(it) },
                 onOpen = { opened = listOf(it) },
                 onClose = { left, index ->
                     lastPoster = key(tab, gridRow.id, left)
@@ -459,21 +515,6 @@ fun MediaScreen(
         } else if (gridOf != null) {
             // The shelf emptied under the grid (its last pick hidden, say).
             SideEffect { gridOf = null }
-        }
-
-        if (watchedOpen) {
-            WatchedGrid(
-                note = when (kind) { null -> "Films and series"; MediaKind.Movie -> "Films"; MediaKind.Tv -> "Series" },
-                history = picks.history(kind),
-                media = media,
-                accent = accent,
-                active = active && opened.isEmpty(),
-                onOpen = { opened = listOf(it) },
-                onClose = {
-                    lastPoster = buttonKey(tab, WATCHED)
-                    watchedOpen = false
-                },
-            )
         }
 
         // The open title covers the shelves and the search; only the top one is drawn.
@@ -544,7 +585,6 @@ private fun TabShelves(
     /** Holding OK on a poster: its shelf ("tab/shelf") as a grid. */
     onGrid: (shelf: String, title: MovieDetails) -> Unit,
     rowStates: HashMap<String, LazyListState>,
-    onWatched: () -> Unit,
     /** Marked as watched on the shelves in [WATCHED_MARKED]. */
     watchedFilms: Set<Int>,
     /** Behind the getting-ready notice, where nobody waits on a frame: every shelf straight away. */
@@ -567,14 +607,17 @@ private fun TabShelves(
         rows.take(made).forEach { row ->
             key(row.id) {
             if (row.action != null) {
-                // Focus comes back to the Watched button when its grid closes.
-                val focus = if (row.id == WATCHED) requester(buttonKey(tab, row.id)) else null
-                ActionPill(null, row.title, Palette.Muted, active.value, focus = focus, modifier = Modifier.padding(start = 18.dp, top = 8.dp, bottom = 8.dp), onClick = if (row.id == WATCHED) onWatched else row.action)
+                ShelfBanner(row.title, active, requester("$tab/${row.id}"), row.action)
             } else {
             val shelf = "$tab/${row.id}"
             RowCard(live = false, verticalAlignment = Alignment.Top, padding = PaddingValues(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)) {
                 // Wide enough for the longest name, "Documentary", on one line.
                 Column(Modifier.width(112.dp).padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    shelfMark(row.id)?.let { (icon, tint) ->
+                        Box(Modifier.padding(bottom = 6.dp).size(32.dp).clip(CircleShape).background(tint.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+                        }
+                    }
                     Text(row.title, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 2)
                     Text(row.note, fontSize = 11.sp, color = Palette.Muted, maxLines = 1)
                 }
@@ -654,9 +697,9 @@ private fun shelfRows(
     picks: ForYou.State,
     movies: Shelves,
     tv: Shelves,
-    /** How many of the other countries to show, and the button that shows or hides them. */
-    countries: Int,
-    toggleCountries: () -> Unit,
+    /** What has been watched of [kind], as far as it has been fetched. */
+    watched: Watched,
+    openCountries: () -> Unit,
     more: (MediaKind, Shelf) -> Unit,
 ): List<ShelfRow> = buildList {
     fun pick(films: List<MovieDetails>, series: List<MovieDetails>) = when (kind) {
@@ -674,24 +717,10 @@ private fun shelfRows(
         add(ShelfRow(it.name, it.title, it.note, pick(myFilms[it].orEmpty(), mySeries[it].orEmpty()), loading = pending(it !in myFilms, it !in mySeries)))
     }
     val shelves = if (kind == null) listOf(Shelf.Trending) else Shelf.of(kind)
-    fun add(shelf: Shelf) {
-        // Home's Trending grows both kinds together, so films and series keep taking turns.
-        val grow = listOfNotNull(MediaKind.Movie.takeIf { kind != MediaKind.Tv && movies.canGrow(shelf) }, MediaKind.Tv.takeIf { kind != MediaKind.Movie && tv.canGrow(shelf) })
-        add(
-            ShelfRow(
-                shelf.name, shelf.title, shelf.note, pick(movies.rows[shelf].orEmpty(), tv.rows[shelf].orEmpty()),
-                // A country asked for later has no row until its first page is in.
-                loading = pending(movies.fetchedAt == null || shelf !in movies.rows, tv.fetchedAt == null || shelf !in tv.rows),
-                growing = pending(shelf in movies.busy, shelf in tv.busy),
-                more = if (grow.isEmpty()) null else { -> grow.forEach { k -> more(k, shelf) } },
-            ),
-        )
-    }
-    shelves.forEach { add(it) }
-    if (kind != null) {
-        add(ShelfRow(ALL_COUNTRIES, if (countries == 0) "Show all countries" else "Hide other countries", "", emptyList(), action = toggleCountries))
-        Shelf.moreCountries.take(countries).forEach { add(it) }
-    }
+    shelves.forEach { add(tmdbRow(it, kind, movies, tv, more)) }
+    add(ShelfRow(WATCHED, "Watched", "Latest first", watched.titles, loading = watched.loading, more = watched.more, about = watched.about))
+    // Last on the page: the other countries have a screen of their own.
+    if (kind != null) add(ShelfRow(ALL_COUNTRIES, "Explore all countries", "", emptyList(), action = openCountries))
 }.filter { it.titles.isNotEmpty() || it.loading || it.action != null }.toMutableList().apply {
     // Second, after Continue on Home and the Watchlist elsewhere; nothing already on either is suggested.
     val known = myFilms[AccountList.Watchlist].orEmpty() + mySeries[AccountList.Watchlist].orEmpty() + lately.map { it.title }
@@ -703,8 +732,98 @@ private fun shelfRows(
         MediaKind.Tv -> series
     }
     if (titles.isNotEmpty()) add(minOf(1, size), ShelfRow(FOR_YOU, "For you", "From Trakt", titles))
-    // Last on the page: looked at now and then, so a button rather than a shelf. Its press is TabShelves' onWatched.
-    if (picks.history(kind).isNotEmpty()) add(ShelfRow(WATCHED, "Watched", "", emptyList(), action = {}))
+}
+
+/** One of TMDB's shelves on the page showing [kind] (null for Home). */
+private fun tmdbRow(shelf: Shelf, kind: MediaKind?, movies: Shelves, tv: Shelves, more: (MediaKind, Shelf) -> Unit): ShelfRow {
+    fun pending(films: Boolean, series: Boolean) = when (kind) {
+        null -> films || series
+        MediaKind.Movie -> films
+        MediaKind.Tv -> series
+    }
+    val films = movies.rows[shelf].orEmpty()
+    val series = tv.rows[shelf].orEmpty()
+    // Home's Trending grows both kinds together, so films and series keep taking turns.
+    val grow = listOfNotNull(MediaKind.Movie.takeIf { kind != MediaKind.Tv && movies.canGrow(shelf) }, MediaKind.Tv.takeIf { kind != MediaKind.Movie && tv.canGrow(shelf) })
+    return ShelfRow(
+        shelf.name, shelf.title, shelf.note,
+        when (kind) { null -> mix(films, series); MediaKind.Movie -> films; MediaKind.Tv -> series },
+        // A country asked for later has no row until its first page is in.
+        loading = pending(movies.fetchedAt == null || shelf !in movies.rows, tv.fetchedAt == null || shelf !in tv.rows),
+        growing = pending(shelf in movies.busy, shelf in tv.busy),
+        more = if (grow.isEmpty()) null else { -> grow.forEach { k -> more(k, shelf) } },
+    )
+}
+
+/** The icon and colour that tell a shelf apart at a glance; null for the genres and countries, which their names do. */
+private fun shelfMark(id: String): Pair<ImageVector, Color>? = when (id) {
+    CONTINUE -> Icons.Play to Color(0xFF60A5FA)
+    FOR_YOU -> Icons.Sparkle to Color(0xFFC084FC)
+    AccountList.Watchlist.name -> Icons.Bookmark to Color(0xFFFACC15)
+    AccountList.Favorites.name -> Icons.Heart to Color(0xFFF472B6)
+    WATCHED -> Icons.Check to Color(0xFF4ADE80)
+    Shelf.Trending.name -> Icons.Trending to Color(0xFFFB923C)
+    Shelf.TopRated.name -> Icons.Star to Color(0xFFFDE68A)
+    Shelf.Newest.name -> Icons.Clock to Color(0xFF67E8F9)
+    else -> null
+}
+
+/**
+ * The countries without a shelf on the page, on a screen of their own: the same shelves, the next few asked for as
+ * focus nears the last. Back returns to the banner that opened it.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CountriesScreen(
+    tab: Int,
+    rows: List<ShelfRow>,
+    title: String,
+    /** False while a title or a grid is over it. */
+    active: Boolean,
+    requester: (String) -> FocusRequester,
+    /** The last focused key, to come back to. */
+    last: () -> String?,
+    onFocused: (key: String, shelf: String, title: MovieDetails) -> Unit,
+    shelfPoster: Map<String, String>,
+    onOpen: (MovieDetails) -> Unit,
+    onHold: (MovieDetails) -> Unit,
+    onGrid: (shelf: String, title: MovieDetails) -> Unit,
+    rowStates: HashMap<String, LazyListState>,
+    /** Where a closed grid left off, to scroll its shelf there; asked once. */
+    returnTo: () -> Pair<String, Int>?,
+    onClose: () -> Unit,
+) {
+    BackHandler(enabled = active, onBack = onClose)
+    val isActive = rememberUpdatedState(active)
+    val scroll = remember { ScrollState(0) }
+    val waiting = remember { FocusRequester() }
+    val first = rows.firstOrNull { it.titles.isNotEmpty() }
+    LaunchedEffect(active, first?.id) {
+        if (!active) return@LaunchedEffect
+        returnTo()?.let { (shelf, index) -> rowStates[shelf]?.scrollToItem(index) }
+        withFrameNanos { }
+        val back = last()?.takeIf { it.startsWith("$tab/Country") }
+        if (back != null && runCatching { requester(back).requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+        runCatching { if (first != null) requester(key(tab, first.id, first.titles.first())).requestFocus() else waiting.requestFocus() }
+    }
+    val rowScrolling = LocalBringIntoViewSpec.current
+    val covered by rememberUpdatedState(!active)
+    val pivot = with(LocalDensity.current) { remember(this) { ShelfPivot(SHELF_PIVOT.toPx()) { covered } } }
+    val justInView = with(LocalDensity.current) { remember(this) { JustInView(CARD_MARGIN.toPx()) } }
+    Column(Modifier.fillMaxSize().background(Palette.Ground).padding(start = 48.dp, end = 48.dp, top = 30.dp)) {
+        Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 16.dp))
+        if (first == null) {
+            // Holds the focus until there is a poster to give it to.
+            Box(Modifier.fillMaxSize().focusRequester(waiting).focusable(), contentAlignment = Alignment.Center) {
+                Text("Getting the countries…", fontSize = 16.sp, color = Palette.Muted)
+            }
+        } else {
+            TabShelves(
+                tab, rows, scroll, isActive, pivot, rowScrolling, justInView, requester, shelfPoster,
+                onFocused, onOpen, onHold, onResume = {}, onGrid, rowStates, watchedFilms = emptySet(),
+            )
+        }
+    }
 }
 
 /** One shelf on the page: Continue, one of the account's lists or one of TMDB's. */
@@ -723,7 +842,68 @@ private class ShelfRow(
     val more: (() -> Unit)? = null,
     /** A button in place of a shelf. */
     val action: (() -> Unit)? = null,
+    /** An extra line about a title, for the grid. */
+    val about: ((MovieDetails) -> String?)? = null,
 )
+
+/** The Watched shelf as far as it has been fetched. */
+private data class Watched(
+    val titles: List<MovieDetails>,
+    val loading: Boolean,
+    val more: (() -> Unit)?,
+    val about: (MovieDetails) -> String?,
+)
+
+/**
+ * A history can run to hundreds, so TMDB is asked for a page of them at a time, the next as focus nears the end. Only
+ * while [wanted]; one taken out of the history drops off, a newly watched one comes in at the front.
+ */
+@Composable
+private fun watchedShelf(history: List<Seen>, media: MediaRepository, wanted: Boolean): Watched {
+    var count by remember { mutableIntStateOf(WATCHED_PAGE) }
+    var titles by remember { mutableStateOf<List<MovieDetails>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    LaunchedEffect(history, count, wanted) {
+        if (!wanted) return@LaunchedEffect
+        loading = true
+        val gate = Semaphore(WATCHED_PARALLEL)
+        // The repository keeps what it has fetched, so asking again for the earlier pages costs nothing.
+        titles = coroutineScope {
+            history.take(count).map { seen -> async { gate.withPermit { media.details(seen.kind, seen.id) } } }.awaitAll()
+        }.filterNotNull()
+        loading = false
+    }
+    val dates = remember(history) { history.associate { (it.kind to it.id) to it.at } }
+    val more: (() -> Unit)? = if (count < history.size && !loading) { -> count += WATCHED_PAGE } else null
+    return Watched(titles, loading && titles.isEmpty(), more) { watchedOn(dates[it.kind to it.id]) }
+}
+
+private fun watchedOn(at: String?): String? = runCatching {
+    "Last watched " + DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH).withZone(ZoneId.systemDefault()).format(Instant.parse(at))
+}.getOrNull()
+
+/** A line across the page that does something: its words in the middle. */
+@Composable
+private fun ShelfBanner(label: String, active: State<Boolean>, focus: FocusRequester, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    Row(
+        Modifier
+            .padding(vertical = 8.dp)
+            .fillMaxWidth()
+            .focusRequester(focus)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (focused) Palette.White else Palette.Raised)
+            .focusProperties { canFocus = active.value }
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .padding(vertical = 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Globe, contentDescription = null, tint = if (focused) Palette.Ink else Palette.White, modifier = Modifier.size(20.dp))
+        Text(label, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = if (focused) Palette.Ink else Palette.White)
+    }
+}
 
 private val AccountList.title get() = if (this == AccountList.Favorites) "Favourites" else name
 private val AccountList.note get() = if (this == AccountList.Favorites) "Yours" else "To watch"
@@ -731,7 +911,8 @@ private val AccountList.note get() = if (this == AccountList.Favorites) "Yours" 
 private const val CONTINUE = "Continue"
 private const val FOR_YOU = "ForYou"
 private const val WATCHED = "Watched"
-private fun buttonKey(tab: Int, row: String) = "$tab/$row/button"
+private const val WATCHED_PAGE = 20
+private const val WATCHED_PARALLEL = 6
 /** The shelves whose watched films are marked: Trending, the Watchlist and Favourites. */
 private val WATCHED_MARKED = setOf(Shelf.Trending.name, AccountList.Watchlist.name, AccountList.Favorites.name)
 private const val ALL_COUNTRIES = "AllCountries"

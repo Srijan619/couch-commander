@@ -135,9 +135,8 @@ fun HeroText(title: MovieDetails?, accent: Color, modifier: Modifier = Modifier,
             }
             extra()
         }
-        title.overview?.let {
-            Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = Palette.Muted, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 480.dp))
-        }
+        // Always three lines' room: the block sits on its bottom edge, so a shorter plot would drop the title.
+        Text(title.overview.orEmpty(), fontSize = 14.sp, lineHeight = 20.sp, color = Palette.Muted, minLines = 3, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 480.dp))
     }
 }
 

@@ -215,7 +215,7 @@ private fun InfoPanel(accent: Color, onDismiss: () -> Unit) {
             Text("Remote", fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = inset)
             Text("Up from the shelves goes to Home, Movies and TV, with Search and Accounts beside them. Down goes back to the titles. Back returns to the home screen.", fontSize = 14.sp, color = Palette.Muted, modifier = inset)
             Text("Grid view", fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = inset)
-            Text("Hold OK on a poster to see its whole shelf as a grid, with each title's picture, rating and description. OK opens a title; Back closes the grid. On Continue, holding OK opens the title's page. Watched, at the bottom of each tab, lists what you have seen.", fontSize = 14.sp, color = Palette.Muted, modifier = inset)
+            Text("Hold OK on a poster to see its whole shelf as a grid, with each title's picture, rating and description. OK opens a title; Back closes the grid. On Continue, holding OK opens the title's page. The Watched shelf, near the bottom of each tab, has what you have seen.", fontSize = 14.sp, color = Palette.Muted, modifier = inset)
             Text("Data", fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = inset)
             Text("Films and series: TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.", fontSize = 14.sp, color = Palette.Muted, modifier = inset)
             Text("For you and watch history: Trakt. Where to watch: JustWatch.", fontSize = 14.sp, color = Palette.Muted, modifier = inset)
