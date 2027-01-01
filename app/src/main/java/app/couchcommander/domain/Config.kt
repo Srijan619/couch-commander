@@ -21,6 +21,10 @@ data class LauncherConfig(
     val ambientFootball: Boolean = true,
     /** Goals and other live news of the followed teams pop up over whatever is on screen (see FlashOverlay). */
     val flashScores: Boolean = false,
+    /** Followed teams, by id, whose matches don't pop up, also when their league's goals do. */
+    val mutedTeams: Set<Int> = emptySet(),
+    /** Followed leagues, by id, whose goals don't pop up. */
+    val mutedLeagues: Set<Int> = emptySet(),
     /** Seconds without a key press before the app dock slides back below the screen; 0 keeps it up. */
     val dockHideSeconds: Int = 60,
     /** The apps stay on screen at the bottom of home instead of waiting below it behind the "Apps" handle. */

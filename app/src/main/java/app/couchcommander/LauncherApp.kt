@@ -28,7 +28,10 @@ import app.couchcommander.data.media.RemoteImages
 import app.couchcommander.data.media.TmdbAccount
 import app.couchcommander.data.media.TraktScrobbler
 import app.couchcommander.domain.ScoreFlash
-import app.couchcommander.domain.scoreFlashes
+import androidx.compose.ui.graphics.asAndroidBitmap
+import app.couchcommander.domain.FlashSide
+import app.couchcommander.domain.leagueFlashes
+import app.couchcommander.domain.teamFlashes
 import app.couchcommander.system.FlashOverlay
 import app.couchcommander.remote.PairActivity
 import app.couchcommander.remote.Pairing
@@ -136,6 +139,11 @@ class AppContainer(app: Application) {
             .distinctUntilChanged()
 
     /** Sets (or with null, forgets) the playlist and syncs straight away; from settings and the adb receiver. */
+    /** The followed leagues whose goals should pop up. */
+    private fun alertLeagues(): Set<Int> = config.config.value.let { c ->
+        if (c.flashScores) c.footballLeagues.map { it.id }.toSet() - c.mutedLeagues else emptySet()
+    }
+
     fun setPlaylist(source: IptvSource?) {
         scope.launch {
             withContext(Dispatchers.IO) { iptvSource.set(source) }
@@ -196,28 +204,48 @@ class AppContainer(app: Application) {
         // hours, the live score each minute while a match is on), so this costs nothing between matches.
         scope.launch {
             config.config.map { it.footballTeams }.distinctUntilChanged().collectLatest { teams ->
-                if (teams.isEmpty()) return@collectLatest
-                // Goals as they happen, between the ticks.
-                launch { football.listen() }
+                if (teams.isEmpty()) {
+                    // Forgets the old teams' matches, so they don't keep the live connection open.
+                    football.refresh(teams, Instant.now())
+                    return@collectLatest
+                }
                 while (true) {
                     football.refresh(teams, Instant.now())
                     delay(FOOTBALL_TICK_MS)
                 }
             }
         }
+        // Goals as they happen, between the ticks: one connection, for the followed teams and the leagues whose goals
+        // are wanted.
+        scope.launch {
+            football.listen(
+                alsoWanted = { now -> leagues.playing(alertLeagues(), now) },
+                also = leagues::push,
+            )
+        }
         // Live news over whatever is on screen. Switching it on shows a sample, so it's plain what will appear.
         scope.launch {
-            val overlay = FlashOverlay(app)
+            val overlay = FlashOverlay(app) { logos.load(it)?.image?.asAndroidBitmap() }
             config.config.map { it.flashScores }.distinctUntilChanged().drop(1).filter { it }
-                .collect { overlay.show(ScoreFlash("Flash live updates is on", "Goals will appear like this")) }
+                .collect { overlay.show(
+                    ScoreFlash(
+                        "Flash live updates is on", "Goals will appear like this",
+                        FlashSide("Home side", null, score = 1, was = 0), FlashSide("Away side", null, score = 0, was = 0),
+                    ),
+                ) }
         }
         scope.launch {
-            val overlay = FlashOverlay(app)
+            val overlay = FlashOverlay(app) { logos.load(it)?.image?.asAndroidBitmap() }
             var before = football.matches.value
-            football.matches.collect { matches ->
-                val news = scoreFlashes(before, matches, Instant.now())
-                before = matches
-                if (config.config.value.flashScores) news.forEach { overlay.show(it) }
+            var leaguesBefore = leagues.matches.value
+            combine(football.matches, leagues.matches) { own, inLeagues -> own to inLeagues }.collect { (own, inLeagues) ->
+                val now = Instant.now()
+                val c = config.config.value
+                val news = teamFlashes(before, own, c.footballTeams.map { it.id }.toSet(), c.mutedTeams, now) +
+                    leagueFlashes(leaguesBefore, inLeagues, alertLeagues(), own.map { it.id }.toSet(), now)
+                before = own
+                leaguesBefore = inLeagues
+                if (c.flashScores) news.forEach { overlay.show(it) }
             }
         }
         // League pages every 12 hours; while the football page is open, the day's scores each minute when a

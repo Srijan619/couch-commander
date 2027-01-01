@@ -9,6 +9,9 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 
 /** The few line icons the settings panel uses, drawn on a 24-unit grid with a 2-unit stroke. Tint them when drawn. */
+private const val BELL = "M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"
+private const val CLAPPER = "M10 21h4"
+
 object Icons {
     /** An HDMI plug, seen end on. */
     val Hdmi: ImageVector = stroke("hdmi", "M3 8h18v6l-3 3H6l-3-3z", "M8 11h8")
@@ -34,6 +37,13 @@ object Icons {
 
     /** The football page's last tab: choose leagues. */
     val Plus: ImageVector = stroke("plus", "M12 5v14", "M5 12h14")
+
+    /** A league's notifications: on, and (struck through) off. */
+    val Bell: ImageVector = stroke("bell", BELL, CLAPPER)
+    val BellOff: ImageVector = stroke("bellOff", BELL, CLAPPER, "M4 4l16 16")
+
+    /** Stop following: a bin. */
+    val Trash: ImageVector = stroke("trash", "M4 7h16", "M9 7V4h6v3", "M6 7l1 13h10l1-13", "M10 11v5", "M14 11v5")
 
     /** The TMDB account on the Movies and TV page. */
     val Person: ImageVector = stroke("person", "M8 8a4 4 0 1 0 8 0a4 4 0 1 0-8 0", "M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7")

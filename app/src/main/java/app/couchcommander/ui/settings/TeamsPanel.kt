@@ -60,6 +60,11 @@ fun TeamsPanel(
     search: suspend (String) -> List<FootballTeam>,
     onFollow: (FootballTeam) -> Unit,
     onUnfollow: (FootballTeam) -> Unit,
+    /** Teams whose matches don't pop up, whatever their league's bell says. */
+    muted: Set<Int>,
+    onToggleMute: (FootballTeam) -> Unit,
+    /** "Flash live updates": with it off, nothing pops up whatever the bells say. */
+    alertsOn: Boolean,
     onDismiss: () -> Unit,
 ) {
     BackHandler(onBack = onDismiss)
@@ -141,7 +146,18 @@ fun TeamsPanel(
                 Text("No teams yet.", fontSize = 14.sp, color = Palette.Muted, modifier = Modifier.padding(14.dp))
             }
             followed.forEach { team ->
-                PanelRow(team.displayName, accent, onClick = { onUnfollow(team) }, value = "Stop following")
+                FollowedRow(
+                    team.displayName, team.name, accent,
+                    notify = team.id !in muted, onToggleNotify = { onToggleMute(team) },
+                    removeLabel = "Stop following", onRemove = { onUnfollow(team) },
+                )
+            }
+            if (followed.isNotEmpty()) {
+                Text(
+                    if (alertsOn) "The bell turns a team's notifications on or off, also in a followed league."
+                    else "Notifications are off: turn on Flash live updates in Settings.",
+                    fontSize = 12.sp, color = Palette.Muted, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                )
             }
         }
     }

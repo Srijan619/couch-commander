@@ -376,6 +376,9 @@ private fun LauncherRoot(container: AppContainer, homePresses: MutableSharedFlow
                 search = container.football::searchTeams,
                 onFollow = { team -> container.config.update { it.copy(footballTeams = it.footballTeams + team) } },
                 onUnfollow = { team -> container.config.update { it.copy(footballTeams = it.footballTeams.filterNot { t -> t.id == team.id }) } },
+                muted = config.mutedTeams,
+                onToggleMute = { team -> container.config.update { it.copy(mutedTeams = if (team.id in it.mutedTeams) it.mutedTeams - team.id else it.mutedTeams + team.id) } },
+                alertsOn = config.flashScores,
                 onDismiss = { teamsOpen = false },
             )
         }
@@ -387,6 +390,9 @@ private fun LauncherRoot(container: AppContainer, homePresses: MutableSharedFlow
                 search = container.leagues::searchLeagues,
                 onAdd = { league -> container.config.update { it.copy(footballLeagues = it.footballLeagues + league) } },
                 onRemove = { league -> container.config.update { it.copy(footballLeagues = it.footballLeagues.filterNot { l -> l.id == league.id }) } },
+                muted = config.mutedLeagues,
+                onToggleMute = { league -> container.config.update { it.copy(mutedLeagues = if (league.id in it.mutedLeagues) it.mutedLeagues - league.id else it.mutedLeagues + league.id) } },
+                alertsOn = config.flashScores,
                 onDismiss = { leaguesOpen = false },
             )
         }
