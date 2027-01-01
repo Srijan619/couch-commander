@@ -86,7 +86,7 @@ When the art screensaver is on, pressing **Screensaver** opens the system page, 
 
 Settings › Football › **Teams**: search a club and follow it. Home then shows its next match top right, a countdown in the last three hours, the live score and minute during the match, and the result for a while after.
 
-Settings › Football › **Flash live updates** (off by default) pops up kick-off, goals, corrections, half-time and full time of the followed teams over whatever is on screen, the screensaver excepted. Drawing over other apps needs `adb shell appops set app.couchcommander SYSTEM_ALERT_WINDOW allow` (`scripts/set-home.sh` does it); without it a system toast is used.
+Settings › Football › **Flash live updates** (off by default) pops up kick-off, goals, corrections, half-time and full time of the followed teams over whatever is on screen, the screensaver excepted, with a short chime. Drawing over other apps needs `adb shell appops set app.couchcommander SYSTEM_ALERT_WINDOW allow` (`scripts/set-home.sh` does it); without it a system toast is used.
 
 The data side (GOAL API, caching, live polling, which match to feature) is the shared [`football-core`](../football-core) library, also used by focus-launcher's widget. Both apps pull it in with `includeBuild("../football-core")`, so keep the three folders side by side. Its tests run from either app: `./gradlew :football-core:test`. The relay's address and token are kept out of git: set `SCORES_URL` and `SCORES_APP_TOKEN` in the environment or in `football-core/.env` (copy `.env.example`), or the build stops and says so. Only the wording and look live here (`domain/FootballText.kt`, `ui/home/HomeScreen.kt`).
 

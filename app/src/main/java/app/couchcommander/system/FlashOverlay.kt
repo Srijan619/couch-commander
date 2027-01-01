@@ -6,6 +6,9 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.MediaPlayer
 import android.provider.Settings
 import android.text.TextUtils
 import android.util.Log
@@ -20,6 +23,7 @@ import android.widget.LinearLayout
 import android.widget.TextSwitcher
 import android.widget.TextView
 import android.widget.Toast
+import app.couchcommander.R
 import app.couchcommander.domain.FlashSide
 import app.couchcommander.domain.ScoreFlash
 import kotlinx.coroutines.Dispatchers
@@ -28,7 +32,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * A card in the top corner over whatever is on screen (another app, the player), never taking focus. It needs
+ * A card in the top corner over whatever is on screen (another app, the player), with a short chime, never taking focus. It needs
  * "display over other apps", which scripts/set-home.sh grants; without it, a system toast says the same.
  */
 class FlashOverlay(private val context: Context, private val logo: suspend (String) -> Bitmap?) {
@@ -58,6 +62,7 @@ class FlashOverlay(private val context: Context, private val logo: suspend (Stri
             Log.w("Flash", "overlay refused", it)
             return@withContext toast(flash)
         }
+        chime()
         try {
             // The old score is seen first, then rolls over to the new one.
             delay(OLD_SCORE_MS)
@@ -70,7 +75,19 @@ class FlashOverlay(private val context: Context, private val logo: suspend (Stri
 
     private suspend fun toast(flash: ScoreFlash) {
         Toast.makeText(context, "${flash.title}  ${flash.line}", Toast.LENGTH_LONG).show()
+        chime()
         delay(SHOWN_MS)
+    }
+
+    /** Played as media so it follows the TV's volume; no audio focus, so what's playing carries on. */
+    private fun chime() {
+        val attributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        val player = MediaPlayer.create(context, R.raw.score_chime, attributes, AudioManager.AUDIO_SESSION_ID_GENERATE) ?: return
+        player.setOnCompletionListener { it.release() }
+        player.start()
     }
 
     private fun card(flash: ScoreFlash, logos: List<Bitmap?>, changes: MutableList<Pair<TextSwitcher, Int>>) =
