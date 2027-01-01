@@ -38,7 +38,7 @@ class RemoteLibrary(private val context: Context, private val container: AppCont
         val versions = container.vod.find(title)
         if (versions.isEmpty()) return Availability(false)
         val episodes = if (withEpisodes && title.kind == MediaKind.Tv) {
-            container.vod.episodes(container.iptvSource.source.value, versions.first())?.map { listOf(it.season, it.number) }
+            container.vod.episodes(container.iptvSource.source.value, versions.first(), title)?.map { listOf(it.season, it.number) }
         } else null
         return Availability(true, VodNames.labels(versions), episodes)
     }
@@ -66,7 +66,7 @@ class RemoteLibrary(private val context: Context, private val container: AppCont
         val play = if (title.kind == MediaKind.Movie) {
             VodPlays.film(src, title, label, entry, request.startMs ?: VodPlays.startAt(watching, null))
         } else {
-            val eps = container.vod.episodes(src, entry) ?: throw RemoteFailure(503, "The panel didn't answer")
+            val eps = container.vod.episodes(src, entry, title) ?: throw RemoteFailure(503, "The panel didn't answer")
             val episode = if (request.season != null && request.episode != null) {
                 eps.firstOrNull { it.season == request.season && it.number == request.episode } ?: throw RemoteFailure(404, "That episode isn't on the panel")
             } else {

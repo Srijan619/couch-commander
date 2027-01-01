@@ -1,22 +1,23 @@
 package app.couchcommander.ui.media
 
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Job
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,9 +28,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,11 +38,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -50,59 +53,59 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.couchcommander.LauncherApp
-import app.iptv.IptvSource
-import app.iptv.VodEntry
-import app.iptv.VodEpisode
-import app.iptv.VodNames
-import app.iptv.VodPlays
-import app.couchcommander.domain.MediaText
-import app.player.VodPlayerActivity
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.couchcommander.LauncherApp
 import app.couchcommander.data.media.MediaRepository
 import app.couchcommander.data.media.TmdbAccount
-import app.iptv.Watching
+import app.couchcommander.domain.MediaText
 import app.couchcommander.ui.Icons
 import app.couchcommander.ui.home.confirmKeys
 import app.couchcommander.ui.page.ActionPill
 import app.couchcommander.ui.page.TabPill
 import app.couchcommander.ui.rememberClock
 import app.couchcommander.ui.theme.Palette
+import app.iptv.IptvSource
+import app.iptv.VodEntry
+import app.iptv.VodEpisode
+import app.iptv.VodNames
+import app.iptv.VodPlays
+import app.iptv.Watching
 import app.media.Episode
+import app.media.LeftAt
 import app.media.MediaKind
 import app.media.MovieAccountState
 import app.media.MovieDetails
 import app.media.Seasons
+import app.media.SeriesProgress
 import app.media.TitleExtras
+import app.media.trakt.TraktShowProgress
+import app.player.VodPlayerActivity
 import java.time.LocalDate
 import java.util.Locale
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
-import androidx.compose.foundation.gestures.BringIntoViewSpec
-import androidx.compose.foundation.ExperimentalFoundationApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * One film or series, over the shelves: its backdrop, facts, plot, where to watch it in the viewer's country and
@@ -160,18 +163,30 @@ fun TitleScreen(
     // The chosen version's episodes on the panel, with the version they're of. Another version's stay up until the new
     // one's are in, so the page doesn't empty and fill again on every chip focus passes over.
     var panel by remember(title.id) { mutableStateOf<Pair<String, List<VodEpisode>?>?>(null) }
-    LaunchedEffect(chosen?.id) {
+    LaunchedEffect(chosen?.id, full.seasonList) {
         val entry = chosen ?: return@LaunchedEffect
         if (title.kind != MediaKind.Tv) return@LaunchedEffect
-        val cached = container.vod.cachedEpisodes(entry)
+        val cached = container.vod.cachedEpisodes(entry, full)
         // Focus picks a version, so only the one it rests on is asked for: the panel takes bursts for flooding.
         if (cached == null && picked != null) delay(VERSION_SETTLE_MS)
-        panel = entry.id to (cached ?: container.vod.episodes(source, entry))
+        panel = entry.id to (cached ?: container.vod.episodes(source, entry, full))
     }
     val panelEpisodes = panel?.second
     val byNumber = remember(panelEpisodes) { panelEpisodes?.associateBy { it.season to it.number }.orEmpty() }
     // A series carries on from the episode it was left at, else starts at the first (specials last).
-    val upNext = panelEpisodes?.let { VodPlays.upNext(it, watching) }
+    // What's watched and what's next, worked out as the phone does.
+    val traktUser by container.trakt.username.collectAsStateWithLifecycle()
+    var saving by remember(title.id) { mutableStateOf(false) }
+    val history by produceState<TraktShowProgress?>(null, title.id, traktUser, watching?.atEpochMillis, saving) {
+        if (title.kind != MediaKind.Tv || traktUser == null) value = null
+        else if (!saving) container.trakt.showProgress(title.id)?.let { value = it }
+    }
+    val progress = if (title.kind != MediaKind.Tv) null else SeriesProgress.of(
+        full.seasonList, full.nextEpisode, history,
+        watching?.let { w -> w.season?.let { s -> w.episode?.let { LeftAt(s, it, w.positionMs, w.durationMs) } } },
+        VodPlays.RESUME_FROM_MS,
+    )
+    val upNext = panelEpisodes?.let { VodPlays.upNext(it, watching, progress?.upNext?.season, progress?.upNext?.number) }
     val canPlay = source is IptvSource.Xtream && chosen != null && (title.kind == MediaKind.Movie || upNext != null)
     // Play is still being worked out: the panel's versions, or a series' episodes on it.
     val playPending = source is IptvSource.Xtream && (versions == null || (title.kind == MediaKind.Tv && chosen != null && panel == null))
@@ -191,7 +206,7 @@ fun TitleScreen(
         if (starting?.isActive == true) return
         // The page may still show another version's episodes: this one's own are looked up (kept once fetched).
         starting = playScope.launch {
-            val own = container.vod.episodes(src, entry)
+            val own = container.vod.episodes(src, entry, full)
             val same = own?.firstOrNull { it.season == episode.season && it.number == episode.number }
             if (own == null || same == null) {
                 Toast.makeText(context, "$label doesn't have this episode right now", Toast.LENGTH_SHORT).show()
@@ -211,7 +226,6 @@ fun TitleScreen(
     val session by account.session.collectAsStateWithLifecycle()
     // Watched, by Trakt: a film from the account's watched films, a series once every aired episode is. Null for a
     // series until Trakt has answered.
-    val traktUser by container.trakt.username.collectAsStateWithLifecycle()
     var seriesSeen by remember(title.id, traktUser) { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(title.id, traktUser) {
         if (title.kind == MediaKind.Tv && traktUser != null) {
@@ -221,7 +235,6 @@ fun TitleScreen(
     val seen = if (traktUser == null) null else if (title.kind == MediaKind.Movie) title.id in watchedFilms else seriesSeen
     // A second press is asked for where one would be costly: every episode at once, or taking history away.
     var confirming by remember(title.id) { mutableStateOf(false) }
-    var saving by remember(title.id) { mutableStateOf(false) }
     LaunchedEffect(confirming) {
         if (!confirming) return@LaunchedEffect
         delay(CONFIRM_MS)
@@ -525,7 +538,7 @@ fun TitleScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     seasons.forEachIndexed { i, s ->
-                        TabPill(s.name, s.number == season, accent, active, seasonRequester(i)) {
+                        TabPill(s.label, s.number == season, accent, active, seasonRequester(i)) {
                             if (s.number != season && season != null) seasonPicked = true
                             season = s.number
                         }
@@ -533,6 +546,8 @@ fun TitleScreen(
                 }
                 Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val list = episodes
+                    val seenHere = progress?.watched?.get(season).orEmpty().size
+                    if (seenHere > 0) Text("$seenHere watched", fontSize = 14.sp, color = Palette.Muted)
                     when {
                         list == null && episodesFailed -> Text("Couldn't get this season's episodes.", fontSize = 14.sp, color = Palette.Muted)
                         list == null -> {
@@ -542,13 +557,16 @@ fun TitleScreen(
                             repeat(count.coerceAtMost(MAX_PLACEHOLDER_EPISODES)) { SkeletonEpisode(pulse) }
                         }
                         list.isEmpty() -> Text("No episodes listed for this season.", fontSize = 14.sp, color = Palette.Muted)
-                        else -> list.forEach { e ->
+                        else -> list.forEachIndexed { row, e ->
                             val onPanel = byNumber[e.season to e.number]?.takeIf { canPlay }
                             val left = watching?.takeIf { it.season == e.season && it.episode == e.number && it.positionMs >= VodPlays.RESUME_FROM_MS }
                             EpisodeRow(
                                 e, next = full.nextEpisode?.let { it.season == e.season && it.number == e.number } == true, today, accent, active,
                                 playable = onPanel != null,
                                 left = left,
+                                watched = progress?.isWatched(e.season, e.number) == true,
+                                // Up from the first row goes to the open season's tab; left to the search it jumps past them.
+                                up = if (row == 0) seasonRequester(seasons.indexOfFirst { it.number == season }.coerceAtLeast(0)) else null,
                             ) { onPanel?.let { play(it, e.title, left?.positionMs ?: 0) } }
                         }
                     }
@@ -708,6 +726,10 @@ private fun EpisodeRow(
     playable: Boolean,
     /** Continue's entry when it stopped part way into this episode. */
     left: Watching?,
+    /** Seen through, per Trakt. */
+    watched: Boolean,
+    /** Where Up goes, when not to the row above. */
+    up: FocusRequester?,
     onPlay: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -715,6 +737,7 @@ private fun EpisodeRow(
     val upcoming = episode.isUpcoming(today.toString())
     val still = rememberRemoteImage(episode.stillUrl, EPISODE_STILL_WIDTH)
     val line = listOfNotNull(
+        "✓ Watched".takeIf { watched },
         left?.let(::timeLeft),
         MediaText.episodeLine(episode, today).takeIf { it.isNotEmpty() },
         "★ ${"%.1f".format(Locale.ROOT, episode.rating)}".takeIf { episode.rating > 0 && !upcoming },
@@ -724,7 +747,10 @@ private fun EpisodeRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(if (focused) EpisodeFocused else EpisodeGround)
-            .focusProperties { canFocus = active }
+            .focusProperties {
+                canFocus = active
+                up?.let { this.up = it }
+            }
             // A row the panel doesn't have still takes focus, so the remote can scroll the list.
             .clickable(interactionSource = interaction, indication = null, role = Role.Button) { if (playable) onPlay() }
             .height(EPISODE_HEIGHT)

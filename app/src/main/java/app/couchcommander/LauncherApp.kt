@@ -1,63 +1,64 @@
 package app.couchcommander
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
 import android.provider.Settings
 import android.util.Xml
+import androidx.compose.ui.graphics.asAndroidBitmap
 import app.couchcommander.data.ConfigRepository
 import app.couchcommander.data.apps.AppRepository
 import app.couchcommander.data.art.ArtRepository
 import app.couchcommander.data.inputs.InputRepository
-import app.iptv.ChannelHealthStore
 import app.couchcommander.data.iptv.ChannelLogos
-import app.iptv.IptvRepository
-import app.iptv.IptvSource
-import app.iptv.IptvState
 import app.couchcommander.data.iptv.IptvSourceStore
-import app.iptv.WatchFinder
-import app.iptv.TraktContinue
-import app.iptv.VodRepository
-import app.iptv.WatchOption
+import app.couchcommander.data.media.ForYou
 import app.couchcommander.data.media.KeystoreSessionStore
 import app.couchcommander.data.media.KeystoreTraktTokenStore
-import app.couchcommander.data.media.ForYou
 import app.couchcommander.data.media.MediaRepository
-import app.iptv.ContinueWatching
 import app.couchcommander.data.media.RemoteImages
 import app.couchcommander.data.media.TmdbAccount
 import app.couchcommander.data.media.TraktScrobbler
-import app.couchcommander.domain.ScoreFlash
-import androidx.compose.ui.graphics.asAndroidBitmap
 import app.couchcommander.domain.FlashSide
+import app.couchcommander.domain.ScoreFlash
 import app.couchcommander.domain.leagueFlashes
 import app.couchcommander.domain.teamFlashes
-import app.couchcommander.system.FlashOverlay
+import app.couchcommander.player.TvLiveHost
+import app.couchcommander.player.TvPlayerHost
 import app.couchcommander.remote.PairActivity
 import app.couchcommander.remote.Pairing
 import app.couchcommander.remote.RemoteApi
 import app.couchcommander.remote.RemoteLibrary
 import app.couchcommander.remote.RemoteServer
 import app.couchcommander.remote.RemoteTokens
-import app.couchcommander.player.TvLiveHost
-import app.couchcommander.player.TvPlayerHost
-import app.player.PlayerHost
-import app.player.LiveHost
-import app.player.LiveHostProvider
-import app.player.PlayerHostProvider
-import app.media.MediaKind
-import app.media.TmdbAccountRepository
-import app.media.trakt.Trakt
-import android.content.Context
-import android.net.ConnectivityManager
-import android.net.Network
-import app.media.subtitles.OpenSubtitles
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.okhttp.OkHttp
-import io.ktor.client.plugins.HttpTimeout
+import app.couchcommander.system.FlashOverlay
 import app.football.FootballRepository
 import app.football.FootballTeam
 import app.football.LeagueRepository
+import app.iptv.ChannelHealthStore
+import app.iptv.ContinueWatching
+import app.iptv.IptvRepository
+import app.iptv.IptvSource
+import app.iptv.IptvState
+import app.iptv.TraktContinue
+import app.iptv.VodRepository
+import app.iptv.WatchFinder
+import app.iptv.WatchOption
+import app.iptv.matchNumbers
+import app.media.MediaKind
+import app.media.TmdbAccountRepository
+import app.media.subtitles.OpenSubtitles
+import app.media.trakt.Trakt
+import app.player.LiveHost
+import app.player.LiveHostProvider
+import app.player.PlayerHost
+import app.player.PlayerHostProvider
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.plugins.HttpTimeout
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -94,7 +95,7 @@ class AppContainer(app: Application) {
     val iptvSource = IptvSourceStore(app.filesDir)
     val iptv = IptvRepository(app.filesDir, newParser = { Xml.newPullParser() })
     /** The panel's films and series, for Play on the Movies and TV page. */
-    val vod = VodRepository(app.filesDir, onLoaded = { ms -> android.util.Log.i("Iptv", "vod catalogue loaded in $ms ms") })
+    val vod = VodRepository(app.filesDir, onLoaded = { ms -> android.util.Log.i("Iptv", "vod catalogue loaded in $ms ms") }, seasonsOf = { media.details(it)?.seasonList })
     val channelHealth = ChannelHealthStore(app.filesDir)
     val logos = ChannelLogos(app.cacheDir)
     private val http = HttpClient(OkHttp) {
@@ -283,6 +284,7 @@ class AppContainer(app: Application) {
                 if (starting) {
                     starting = false
                     delay(VOD_START_DELAY_MS)
+                    played.matchNumbers(vod, source)
                 }
                 while (true) {
                     vod.refresh(source, Instant.now())
