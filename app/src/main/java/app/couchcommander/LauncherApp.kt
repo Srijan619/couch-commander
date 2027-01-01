@@ -85,8 +85,9 @@ class AppContainer(app: Application) {
     val config = ConfigRepository(app.filesDir, scope)
     val apps = AppRepository(app, scope)
     val art = ArtRepository(app, config.config, scope)
-    val football = FootballRepository(app.filesDir)
-    val leagues = LeagueRepository(app.filesDir)
+    // Live scores come only from the relay's pushes: a missed one is left missed rather than polled for.
+    val football = FootballRepository(app.filesDir, poll = false)
+    val leagues = LeagueRepository(app.filesDir, poll = false)
     /** True while the football page is on screen: league scores are only kept live for someone looking. */
     val footballPageOpen = MutableStateFlow(false)
     val inputs = InputRepository(app)
@@ -200,8 +201,8 @@ class AppContainer(app: Application) {
                 if (refresh) MediaKind.entries.forEach { kind -> launch { tmdb.refreshLists(kind) } }
             }
         }
-        // Checks once a minute; the repository only goes to the network when something is due (fixtures every few
-        // hours, the live score each minute while a match is on), so this costs nothing between matches.
+        // Checks once a minute; the repository only goes to the network when fixtures are due, so this costs nothing
+        // between times.
         scope.launch {
             config.config.map { it.footballTeams }.distinctUntilChanged().collectLatest { teams ->
                 if (teams.isEmpty()) {
@@ -215,11 +216,14 @@ class AppContainer(app: Application) {
                 }
             }
         }
-        // Goals as they happen, between the ticks: one connection, for the followed teams and the leagues whose goals
-        // are wanted.
+        // Goals as they happen: one connection, for the followed teams, the leagues whose goals are wanted and, while
+        // the football page is open, every followed league.
         scope.launch {
             football.listen(
-                alsoWanted = { now -> leagues.playing(alertLeagues(), now) },
+                alsoWanted = { now ->
+                    val shown = if (footballPageOpen.value) config.config.value.footballLeagues.map { it.id }.toSet() else emptySet()
+                    leagues.playing(alertLeagues() + shown, now)
+                },
                 also = leagues::push,
             )
         }
@@ -248,8 +252,7 @@ class AppContainer(app: Application) {
                 if (c.flashScores) news.forEach { overlay.show(it) }
             }
         }
-        // League pages every 12 hours; while the football page is open, the day's scores each minute when a
-        // league match is on. With no leagues, one pass forgets the old ones (and their teams in the guide).
+        // League pages every 12 hours, sooner with the football page open once a result is due. With no leagues, one pass forgets the old ones (and their teams in the guide).
         scope.launch {
             val followed = config.config.map { it.footballLeagues }.distinctUntilChanged()
             combine(followed, footballPageOpen) { l, open -> l to open }.collectLatest { (l, open) ->
