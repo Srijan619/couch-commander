@@ -19,6 +19,8 @@ class TvLiveHost(private val container: AppContainer) : LiveHost {
     override fun attemptsFor(channel: IptvChannel, label: String): List<LiveAttempt> =
         LiveSwitch.attempts(kept(), channel, label, health.records.value, Instant.now())
 
+    override fun onLiveChannel(owner: Any, channel: IptvChannel?) = container.streaming.onChannel(owner, channel)
+
     override fun quickSwitch(channel: IptvChannel): List<QuickChannel> {
         // The followed teams' matches, then each league's, as the Channels tab marks them.
         val matches = (container.football.matches.value + container.leagues.matches.value.values.flatten()).distinctBy { it.id }

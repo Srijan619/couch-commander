@@ -24,7 +24,9 @@ import app.couchcommander.data.media.TmdbAccount
 import app.couchcommander.data.media.TraktScrobbler
 import app.couchcommander.domain.FlashSide
 import app.couchcommander.domain.ScoreFlash
+import app.couchcommander.domain.Streaming
 import app.couchcommander.domain.leagueFlashes
+import app.couchcommander.domain.matchesOn
 import app.couchcommander.domain.teamFlashes
 import app.couchcommander.player.TvLiveHost
 import app.couchcommander.player.TvPlayerHost
@@ -125,6 +127,9 @@ class AppContainer(app: Application) {
     val pairing = Pairing(remoteTokens)
     /** True while the Movies and TV page is on screen: its shelves are refreshed then if they're old. */
     val mediaPageOpen = MutableStateFlow(false)
+
+    /** The live channel being watched, so the flash doesn't give away its match. */
+    val streaming = Streaming()
 
     /** Where each upcoming match of a followed team or league is on, by match id; empty without a playlist. */
     val watch: StateFlow<Map<Long, List<WatchOption>>> =
@@ -250,7 +255,8 @@ class AppContainer(app: Application) {
                     leagueFlashes(leaguesBefore, inLeagues, alertLeagues(), own.map { it.id }.toSet(), now)
                 before = own
                 leaguesBefore = inLeagues
-                if (c.flashScores) news.forEach { overlay.show(it) }
+                val watching = matchesOn(streaming.channel.value, watch.value)
+                if (c.flashScores) news.filter { it.matchId !in watching }.forEach { overlay.show(it) }
             }
         }
         // League pages every 12 hours, sooner with the football page open once a result is due. With no leagues, one pass forgets the old ones (and their teams in the guide).

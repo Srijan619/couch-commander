@@ -74,3 +74,30 @@ class ScoreFlashTest {
         assertEquals(emptyList<ScoreFlash>(), scoreFlashes(emptyList(), listOf(match(1)), now))
     }
 }
+
+class StreamingTest {
+    private fun channel(url: String) = app.iptv.IptvChannel("Sport 1", "Sports", url)
+    private val watch = mapOf(
+        1L to listOf(app.iptv.WatchOption(channel("a"), score = 3)),
+        2L to listOf(app.iptv.WatchOption(channel("b"), score = 2)),
+    )
+
+    @Test
+    fun `news of the match on the channel being watched is held back`() {
+        assertEquals(setOf(1L), matchesOn(channel("a"), watch))
+        assertEquals(emptySet<Long>(), matchesOn(channel("c"), watch))
+        assertEquals(emptySet<Long>(), matchesOn(null, watch))
+    }
+
+    @Test
+    fun `only the player that started a channel clears it`() {
+        val s = Streaming()
+        val first = Any(); val second = Any()
+        s.onChannel(first, channel("a"))
+        s.onChannel(second, channel("b"))
+        s.onChannel(first, null)
+        assertEquals("b", s.channel.value?.url)
+        s.onChannel(second, null)
+        assertEquals(null, s.channel.value)
+    }
+}

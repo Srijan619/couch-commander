@@ -13,6 +13,8 @@ data class ScoreFlash(
     val home: FlashSide? = null,
     val away: FlashSide? = null,
     val minute: String? = null,
+    /** The match it's about, so news of the one being watched can be left out. */
+    val matchId: Long? = null,
 )
 
 /** A club on the card. [was] is its score at the last reading, so a change can be shown. */
@@ -44,6 +46,7 @@ fun scoreFlashes(before: List<FootballMatch>, after: List<FootballMatch>, now: I
             side(old.home, match.home),
             side(old.away, match.away),
             match.liveTime?.takeIf { title == "Goal!" },
+            match.id,
         )
     }
 }
