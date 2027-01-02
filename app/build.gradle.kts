@@ -31,10 +31,22 @@ android {
         buildConfigField("String", "OPENSUBTITLES_API_KEY", "\"${localProps.getProperty("opensubtitles.apiKey") ?: ""}\"")
     }
 
+    // The key the TV's copy is signed with, when it isn't this machine's debug key: `tv.keystore` in
+    // local.properties names a debug-style keystore (alias androiddebugkey, password android).
+    val tvKeystore = localProps.getProperty("tv.keystore")?.let { file(it) }?.takeIf { it.exists() }
+    signingConfigs {
+        if (tvKeystore != null) create("tv") {
+            storeFile = tvKeystore
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
-            // Personal sideloaded build: signed with the debug key so `assembleRelease` installs directly.
-            signingConfig = signingConfigs.getByName("debug")
+            // Personal sideloaded build: signed with a debug key so `assembleRelease` installs directly.
+            signingConfig = signingConfigs.getByName(if (tvKeystore != null) "tv" else "debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
