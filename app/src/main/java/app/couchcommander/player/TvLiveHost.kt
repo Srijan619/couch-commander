@@ -9,6 +9,8 @@ import app.iptv.LiveAttempt
 import app.iptv.LiveSwitch
 import app.iptv.QuickChannel
 import app.player.LiveHost
+import app.football.FootballBoards
+import android.text.format.DateFormat
 import java.time.Instant
 import java.time.ZoneId
 
@@ -24,7 +26,18 @@ class TvLiveHost(private val container: AppContainer) : LiveHost {
     override fun quickSwitch(channel: IptvChannel): List<QuickChannel> {
         // The followed teams' matches, then each league's, as the Channels tab marks them.
         val matches = (container.football.matches.value + container.leagues.matches.value.values.flatten()).distinctBy { it.id }
-        return LiveSwitch.quick(kept(), channel, health.records.value, matches, container.watch.value, Instant.now(), ZoneId.systemDefault())
+        return LiveSwitch.quick(kept(), channel, health.records.value, matches, container.watch.value, Instant.now(), ZoneId.systemDefault(), container.onAir.value)
+    }
+
+    override fun onAir(channel: IptvChannel): String? {
+        // The playing feed may carry no guide id of its own; the Channels tab's copy of it, linked by name, may.
+        val linked = channel.takeIf { it.epgId != null } ?: kept().firstOrNull { it.url == channel.url }
+        val air = container.onAir.value.at(linked ?: return null, Instant.now()) ?: return null
+        val zone = ZoneId.systemDefault()
+        fun time(millis: Long) = FootballBoards.timeLabel(Instant.ofEpochMilli(millis), zone, DateFormat.is24HourFormat(container.app))
+        val now = air.now?.let { "Now: ${it.title}, until ${time(it.stopEpochMillis)}" }
+        val next = air.next?.let { "Next ${time(it.startEpochMillis)}: ${it.title}" }
+        return listOfNotNull(now, next).joinToString(" · ").ifEmpty { null }
     }
 
     @Composable

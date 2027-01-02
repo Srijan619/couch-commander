@@ -43,6 +43,7 @@ import app.football.LeagueRepository
 import app.iptv.ChannelHealthStore
 import app.iptv.ContinueWatching
 import app.iptv.IptvRepository
+import app.iptv.OnAir
 import app.iptv.IptvSource
 import app.iptv.IptvState
 import app.iptv.TraktContinue
@@ -83,7 +84,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Hand-written dependency container, shared by the launcher and the screensaver (same process). */
-class AppContainer(app: Application) {
+class AppContainer(val app: Application) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val config = ConfigRepository(app.filesDir, scope)
     val apps = AppRepository(app, scope)
@@ -127,6 +128,10 @@ class AppContainer(app: Application) {
     val pairing = Pairing(remoteTokens)
     /** True while the Movies and TV page is on screen: its shelves are refreshed then if they're old. */
     val mediaPageOpen = MutableStateFlow(false)
+
+    /** What each Channels tab channel shows now and next; built again only when a sync brings a new guide. */
+    val onAir: StateFlow<OnAir> = iptv.state.map { it.schedule }.distinctUntilChanged().map { OnAir(it) }
+        .stateIn(scope, SharingStarted.Eagerly, OnAir(emptyList()))
 
     /** The live channel being watched, so the flash doesn't give away its match. */
     val streaming = Streaming()

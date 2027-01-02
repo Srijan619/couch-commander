@@ -124,6 +124,7 @@ private fun LauncherRoot(container: AppContainer, homePresses: MutableSharedFlow
     val leagueMatches by container.leagues.matches.collectAsStateWithLifecycle()
     val football = rememberFootballLines(matches, config.footballTeams)
     val watch by container.watch.collectAsStateWithLifecycle()
+    val onAir by container.onAir.collectAsStateWithLifecycle()
     val playlist by container.iptvSource.source.collectAsStateWithLifecycle()
     val iptvState by container.iptv.state.collectAsStateWithLifecycle()
     val syncing by container.iptv.syncing.collectAsStateWithLifecycle()
@@ -301,6 +302,7 @@ private fun LauncherRoot(container: AppContainer, homePresses: MutableSharedFlow
                 leagues = config.footballLeagues,
                 leagueMatches = leagueMatches,
                 watch = watch,
+                onAir = onAir,
                 hasPlaylist = playlist != null,
                 popular = iptvState.popular,
                 mostWatched = remember(channelHealth, iptvState) { ChannelHealth.mostWatched(channelHealth, iptvState.popular + iptvState.channels) },

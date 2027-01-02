@@ -66,6 +66,7 @@ import app.iptv.PopularChannels
 import app.iptv.WatchOption
 import app.iptv.ChannelsGuide
 import app.iptv.MatchChannels
+import app.iptv.OnAir
 import app.couchcommander.domain.MatchWatch.MAX_ATTEMPTS
 import app.iptv.LiveAttempt
 import app.couchcommander.ui.home.confirmKeys
@@ -80,8 +81,9 @@ import kotlinx.coroutines.withContext
 
 /**
  * The "Channels" tab (design K): "On now", "Most watched" and the brands down the left; the chosen one's channels on
- * the right, 4K, UHD and FHD first, HD and SD under their own heading. A dot marks a channel showing a match now, and
- * the strip under the grid says what the focused channel shows. Pressing a channel plays it, falling back to the same
+ * the right, 4K, UHD and FHD first, HD and SD under their own heading. A dot marks a channel showing a match now,
+ * each tile says what's on it now (from the guide), and the strip under the grid gives the focused channel's now and
+ * next. "On now" has the followed teams' and leagues' live matches, then any other game the guide lists as on now. Pressing a channel plays it, falling back to the same
  * channel's other feeds; holding OK offers to hide it. Focus landing on an entry on the left opens it.
  */
 @Composable
@@ -92,6 +94,8 @@ internal fun ChannelsTab(
     /** Today's matches of the followed teams and leagues, and where each is on. */
     matches: List<FootballMatch>,
     watch: Map<Long, List<WatchOption>>,
+    /** What each channel shows now and next, from the guide. */
+    onAir: OnAir,
     health: Map<String, ChannelRecord>,
     now: Instant,
     zone: ZoneId,
@@ -109,17 +113,22 @@ internal fun ChannelsTab(
     // Kept composed while another tab is open (FootballScreen), and while hidden it keeps what it last showed:
     // rebuilt there every minute, it would cost a frame each time on a tab or page that doesn't show it.
     val held = remember { arrayOfNulls<Shown>(1) }
-    val shown = held[0]?.takeIf { !active } ?: Shown(brands, mostWatched, matches, watch, health, now).also { held[0] = it }
-    val (_, _, _, _, health, now) = shown
+    val shown = held[0]?.takeIf { !active } ?: Shown(brands, mostWatched, popular, matches, watch, onAir, health, now).also { held[0] = it }
+    val health = shown.health
+    val now = shown.now
     // Worked out off the main thread (names, the match lookup), so the first visit's frame only builds the tiles.
     // Until it's ready, the first time, the tab stays empty under the tabs for a frame or two.
     val built by produceState<Built?>(null, shown) {
         value = withContext(Dispatchers.Default) {
             val guide = ChannelsGuide.byChannel(shown.matches, shown.watch, now, zone)
-            Built(guide, sections(shown.brands, shown.mostWatched, shown.matches, shown.watch, health, now, guide))
+            val (sections, games) = sections(shown, guide)
+            val titles = sections.flatMap { it.groups }.flatMap { it.picks }.mapNotNull { p ->
+                shown.onAir.at(p.channel, now)?.now?.let { ChannelHealth.key(p.channel) to it.title }
+            }.toMap()
+            Built(guide, sections, games, titles)
         }
     }
-    val (guide, sections) = built ?: return
+    val (guide, sections, games, titles) = built ?: return
     if (sections.isEmpty()) {
         Column(Modifier.padding(top = 36.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("No sports channels yet", fontSize = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
@@ -189,6 +198,7 @@ internal fun ChannelsTab(
                     open.groups.forEach { g ->
                         when {
                             g.match != null -> MatchHeading(g.match, accent)
+                            g.game != null -> GameHeading(g.game, zone, is24Hour, accent)
                             g.label != null -> Text(
                                 g.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, color = Palette.Muted,
                                 modifier = Modifier.padding(start = 2.dp, top = 4.dp),
@@ -199,7 +209,10 @@ internal fun ChannelsTab(
                                 line.forEach { pick ->
                                     val key = ChannelHealth.key(pick.channel)
                                     GridTile(
-                                        pick, live = guide[key]?.live == true, failed = ChannelHealth.rank(health[key], now) > 0,
+                                        pick, live = guide[key]?.live == true || key in games,
+                                        // Under a match or game's heading the tile needn't repeat it.
+                                        onNow = titles[key].takeIf { g.match == null && g.game == null },
+                                        failed = ChannelHealth.rank(health[key], now) > 0,
                                         accent, focusable, Modifier.weight(1f).then(if (pick === restorePick) Modifier.focusRequester(restoreFocus) else Modifier),
                                         onFocused = { focused.value = pick },
                                         onHold = { menu = pick },
@@ -210,7 +223,7 @@ internal fun ChannelsTab(
                         }
                     }
                 }
-                Strip(focused, open, guide, health, now, zone, is24Hour, accent)
+                Strip(focused, open, guide, shown.onAir, health, now, zone, is24Hour, accent)
             }
         }
         menu?.let { pick ->
@@ -230,43 +243,56 @@ internal fun ChannelsTab(
     }
 }
 
-/** The match on each channel, and the entries on the left with their channels. */
-private data class Built(val guide: Map<String, ChannelsGuide.OnChannel>, val sections: List<Section>)
+/**
+ * The match on each channel, the entries on the left with their channels, the channels showing a game the guide lists
+ * (by ChannelHealth.key), and what the guide has on each tile's channel now.
+ */
+private data class Built(
+    val guide: Map<String, ChannelsGuide.OnChannel>,
+    val sections: List<Section>,
+    val games: Set<String>,
+    val titles: Map<String, String>,
+)
 
 /** What the tab was last built from. */
 private data class Shown(
     val brands: List<PopularChannels.Brand>,
     val mostWatched: List<IptvChannel>,
+    val popular: List<IptvChannel>,
     val matches: List<FootballMatch>,
     val watch: Map<Long, List<WatchOption>>,
+    val onAir: OnAir,
     val health: Map<String, ChannelRecord>,
     val now: Instant,
 )
 
 /** An entry on the left: "On now", "Most watched" or a brand, its channels and how many show a match now. */
 private class Section(val key: String, val title: String, val subtitle: String, val logo: String?, val live: Int, val count: Int, val groups: List<Group>)
-/** A run of tiles, under a match's heading, a label ("HD AND SD"), or none. */
-private class Group(val match: FootballMatch?, val label: String?, val picks: List<PopularChannels.Pick>)
+/** A run of tiles, under a match's heading, a game's from the guide, a label ("HD AND SD"), or none. */
+private class Group(val match: FootballMatch?, val label: String?, val picks: List<PopularChannels.Pick>, val game: OnAir.Game? = null)
 
-private fun sections(
-    brands: List<PopularChannels.Brand>,
-    mostWatched: List<IptvChannel>,
-    matches: List<FootballMatch>,
-    watch: Map<Long, List<WatchOption>>,
-    health: Map<String, ChannelRecord>,
-    now: Instant,
-    guide: Map<String, ChannelsGuide.OnChannel>,
-): List<Section> {
-    fun live(picks: List<PopularChannels.Pick>) = picks.count { guide[ChannelHealth.key(it.channel)]?.live == true }
-    fun subtitle(count: Int, live: Int) = "$count channels" + if (live > 0) " · $live showing a match now" else ""
+/** The entries on the left, and the channels showing a game from the guide (by ChannelHealth.key). */
+private fun sections(shown: Shown, guide: Map<String, ChannelsGuide.OnChannel>): Pair<List<Section>, Set<String>> {
+    val (brands, mostWatched, popular, matches, watch, onAir, health, now) = shown
     val result = mutableListOf<Section>()
     val onNow = ChannelsGuide.onNow(matches, watch, now).mapNotNull { (m, options) ->
         ChannelHealth.order(options, health, now) { it.channel }.take(PopularChannels.MAX_PER_BRAND).takeIf { it.isNotEmpty() }
             ?.let { Group(m, null, it.map(::matchPick)) }
     }
-    if (onNow.isNotEmpty()) {
-        val count = onNow.sumOf { it.picks.size }
-        result += Section("now", "On now", "$count channels showing a match", null, onNow.size, count, onNow)
+    // Then the other games the guide lists as on now, on channels not already showing one of those matches. Hidden
+    // channels stay out; the ones that played lately come first.
+    val taken = guide.filterValues { it.live }.keys
+    val usable = ChannelHealth.order(popular, health, now) { it }
+    val games = onAir.games(usable, now, taken).map { g ->
+        Group(null, null, g.channels.take(PopularChannels.MAX_PER_BRAND).map(PopularChannels::pick), game = g)
+    }
+    val gameKeys = games.flatMapTo(mutableSetOf()) { g -> g.game!!.channels.map(ChannelHealth::key) }
+    fun live(picks: List<PopularChannels.Pick>) = picks.count { ChannelHealth.key(it.channel).let { k -> guide[k]?.live == true || k in gameKeys } }
+    fun subtitle(count: Int, live: Int) = "$count channels" + if (live > 0) " · $live showing a game now" else ""
+    if (onNow.isNotEmpty() || games.isNotEmpty()) {
+        val all = onNow + games
+        val count = all.sumOf { it.picks.size }
+        result += Section("now", "On now", "$count channels showing a game", null, all.size, count, all)
     }
     if (mostWatched.isNotEmpty()) {
         val picks = mostWatched.map(PopularChannels::pick)
@@ -281,7 +307,7 @@ private fun sections(
         )
         result += Section("brand:${b.name}", b.name, subtitle(all.size, live(all)), all.first().channel.logo, live(all), all.size, groups)
     }
-    return result
+    return result to gameKeys
 }
 
 /**
@@ -299,6 +325,18 @@ private fun MatchHeading(match: FootballMatch, accent: Color) {
         }
         Text(
             listOfNotNull(score(match), match.tournament).joinToString(" · "),
+            fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** "LIVE  Premiership Rugby: Bath v Saracens · until 17:00" over a game's channels in "On now". */
+@Composable
+private fun GameHeading(game: OnAir.Game, zone: ZoneId, is24Hour: Boolean, accent: Color) {
+    Row(Modifier.padding(start = 2.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("LIVE", color = Palette.Ink, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.clip(CircleShape).background(accent).padding(horizontal = 7.dp, vertical = 1.dp))
+        Text(
+            "${game.title} · until ${FootballBoards.timeLabel(Instant.ofEpochMilli(game.stopEpochMillis), zone, is24Hour)}",
             fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
@@ -353,6 +391,8 @@ private fun RailEntry(section: Section, open: Boolean, accent: Color, active: St
 private fun GridTile(
     pick: PopularChannels.Pick,
     live: Boolean,
+    /** What the guide has on it now, shown in place of its country and quality. */
+    onNow: String?,
     failed: Boolean,
     accent: Color,
     active: State<Boolean>,
@@ -395,7 +435,7 @@ private fun GridTile(
             }
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
             .semantics {
-                contentDescription = "${pick.name}, ${pick.detail}" + (if (live) ", showing a match now" else "") + (if (failed) ", didn't play last time" else "")
+                contentDescription = "${pick.name}, ${pick.detail}" + (onNow?.let { ", now: $it" } ?: "") + (if (live) ", showing a game now" else "") + (if (failed) ", didn't play last time" else "")
                 onLongClick("Options") { onHold(); true }
             }
             .height(TILE_HEIGHT),
@@ -405,7 +445,7 @@ private fun GridTile(
             Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(pick.name, color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold, lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
-                    if (failed) "Didn't play last time" else pick.detail.ifEmpty { "Live" },
+                    if (failed) "Didn't play last time" else onNow ?: pick.detail.ifEmpty { "Live" },
                     color = fg.copy(alpha = 0.7f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -414,12 +454,16 @@ private fun GridTile(
     }
 }
 
-/** Under the grid: what the focused channel shows now or later today, or that it failed last time. */
+/**
+ * Under the grid: the followed match the focused channel shows now or later today; else what the guide has on it now
+ * and next; else that it failed last time.
+ */
 @Composable
 private fun Strip(
     focused: MutableState<PopularChannels.Pick?>,
     open: Section,
     guide: Map<String, ChannelsGuide.OnChannel>,
+    onAir: OnAir,
     health: Map<String, ChannelRecord>,
     now: Instant,
     zone: ZoneId,
@@ -439,25 +483,41 @@ private fun Strip(
         }
         val key = ChannelHealth.key(pick.channel)
         val on = guide[key]
+        // The followed match goes first; otherwise the guide's now and next.
+        val air = if (on == null) onAir.at(pick.channel, now) else null
+        fun time(millis: Long) = FootballBoards.timeLabel(Instant.ofEpochMilli(millis), zone, is24Hour)
+        val airNow = air?.now
+        val airNext = air?.next
+        val next = airNext?.takeIf { airNow != null }?.let { "Next ${time(it.startEpochMillis)} ${it.title}" }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(listOf(pick.name, pick.detail).filter { it.isNotEmpty() }.joinToString(" · "), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Palette.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                (listOf(pick.name, pick.detail) + listOfNotNull(next)).filter { it.isNotEmpty() }.joinToString(" · "),
+                fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Palette.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val game = airNow?.let { OnAir.gameKey(it.title) != null } == true
+                val live = on?.live == true || game
                 val tag = when {
-                    on?.live == true -> "LIVE"
+                    live -> "LIVE"
                     on != null -> FootballBoards.timeLabel(on.match.kickoff, zone, is24Hour)
+                    airNow != null -> "NOW"
+                    airNext != null -> time(airNext.startEpochMillis)
                     else -> null
                 }
                 tag?.let {
                     Text(
                         it, color = Palette.Ink, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.clip(CircleShape).background(if (on?.live == true) accent else Palette.White).padding(horizontal = 7.dp, vertical = 1.dp),
+                        modifier = Modifier.clip(CircleShape).background(if (live) accent else Palette.White).padding(horizontal = 7.dp, vertical = 1.dp),
                     )
                 }
                 Text(
                     when {
                         on != null -> listOfNotNull(score(on.match), on.match.liveTime.takeIf { on.live }).joinToString(" · ")
+                        airNow != null -> "${airNow.title} · until ${time(airNow.stopEpochMillis)}"
+                        airNext != null -> airNext.title
                         ChannelHealth.rank(health[key], now) > 0 -> "Didn't play last time. OK tries again, hold OK to hide it."
-                        else -> "No match from your teams or leagues on it today"
+                        pick.channel.epgId == null -> "No guide for this channel"
+                        else -> "Nothing in the guide for it now"
                     },
                     fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )

@@ -83,6 +83,7 @@ import app.iptv.ChannelRecord
 import app.iptv.Names
 import app.iptv.PopularChannels
 import app.iptv.IptvChannel
+import app.iptv.OnAir
 import app.iptv.WatchOption
 import app.couchcommander.domain.FootballLines
 import app.iptv.LiveAttempt
@@ -136,6 +137,8 @@ fun FootballScreen(
     leagueMatches: Map<Int, List<FootballMatch>>,
     /** Where each match is on, by match id (from the IPTV sync). */
     watch: Map<Long, List<WatchOption>>,
+    /** What each channel shows now and next, from the guide (the Channels tab). */
+    onAir: OnAir,
     hasPlaylist: Boolean,
     /** The big sports brands' channels from the playlist, for the "Channels" tab (see PopularChannels). */
     popular: List<IptvChannel>,
@@ -336,7 +339,7 @@ fun FootballScreen(
                 if (hasPlaylist && channelsBuilt) {
                     Box(Modifier.graphicsLayer { alpha = if (showChannels.value) 1f else 0f }) {
                         ChannelsTab(
-                            brands, mostWatched, popular, allMatches, watch, health, minute.value, zone, is24Hour, accent, active && showChannels.value, first,
+                            brands, mostWatched, popular, allMatches, watch, onAir, health, minute.value, zone, is24Hour, accent, active && showChannels.value, first,
                             restore = restore.takeIf { showChannels.value }, onRestored = restored,
                             onPlay = playChannel, onHide = onHideChannel, onShowHidden = onShowHiddenChannels,
                         )
